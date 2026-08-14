@@ -126,7 +126,7 @@ export default function SpendingTrends({ transactions, onChartFilter, year }) {
   })
 
   const axisProps = {
-    tick: { fill: '#55556a', fontSize: 11 },
+    tick: { fill: 'var(--text-muted)', fontSize: 11 },
     axisLine: false,
     tickLine: false,
   }
@@ -162,12 +162,12 @@ export default function SpendingTrends({ transactions, onChartFilter, year }) {
             <YAxis tickFormatter={v => `$${v}`} {...axisProps} width={60} />
             <Tooltip
               content={<Chart1Tooltip />}
-              cursor={{ fill: 'rgba(255,255,255,0.03)', radius: 4 }}
+              cursor={{ fill: 'rgba(26,29,38,0.04)', radius: 4 }}
             />
             <Legend
               wrapperStyle={{ paddingTop: 14 }}
               formatter={v => (
-                <span style={{ color: '#8888aa', fontSize: '0.77rem' }}>{v}</span>
+                <span style={{ color: 'var(--text-secondary)', fontSize: '0.77rem' }}>{v}</span>
               )}
             />
             {spendingCats.map((cat, i) => (
@@ -175,7 +175,7 @@ export default function SpendingTrends({ transactions, onChartFilter, year }) {
                 key={cat}
                 dataKey={cat}
                 stackId="a"
-                fill={CATEGORY_COLORS[cat] ?? '#aeaeb2'}
+                fill={CATEGORY_COLORS[cat] ?? '#6e6257'}
                 radius={i === spendingCats.length - 1 ? [3, 3, 0, 0] : [0, 0, 0, 0]}
                 animationBegin={i * 60}
                 animationDuration={550}
@@ -207,38 +207,28 @@ export default function SpendingTrends({ transactions, onChartFilter, year }) {
             <YAxis tickFormatter={v => `$${v}`} {...axisProps} width={60} />
             <Tooltip
               content={<Chart2Tooltip />}
-              cursor={{ fill: 'rgba(255,255,255,0.03)', radius: 4 }}
+              cursor={{ fill: 'rgba(26,29,38,0.04)', radius: 4 }}
             />
             <Legend
               wrapperStyle={{ paddingTop: 14 }}
               formatter={v => (
-                <span style={{ color: '#8888aa', fontSize: '0.77rem' }}>
+                <span style={{ color: 'var(--text-secondary)', fontSize: '0.77rem' }}>
                   {v.charAt(0).toUpperCase() + v.slice(1)}
                 </span>
               )}
             />
-            <Bar dataKey="spending" fill="#f87171" fillOpacity={0.85} radius={[3,3,0,0]} animationDuration={550} animationEasing="ease-out" />
-            <Bar dataKey="income"   fill="#34d399" fillOpacity={0.85} radius={[3,3,0,0]} animationDuration={550} animationEasing="ease-out" animationBegin={80} />
-            {/* Glow layer — wide dim stroke */}
+            <Bar dataKey="spending" fill="var(--red)" fillOpacity={0.85} radius={[3,3,0,0]} animationDuration={550} animationEasing="ease-out" />
+            <Bar dataKey="income"   fill="var(--green)" fillOpacity={0.85} radius={[3,3,0,0]} animationDuration={550} animationEasing="ease-out" animationBegin={80} />
+            {/* Net line — ink drawn over the bars, the way a hand-ruled trend line
+                sits on top of a printed statement. No glow layer: on paper, weight
+                and darkness carry emphasis, not luminosity. */}
             <Line
               type="monotone"
               dataKey="net"
-              stroke="rgba(155,142,232,0.12)"
-              strokeWidth={7}
-              dot={false}
-              activeDot={false}
-              legendType="none"
-              isAnimationActive={false}
-            />
-            {/* Sharp net line on top — muted ledger-white, not pure white, so it reads
-                as data rather than the brightest thing on the page */}
-            <Line
-              type="monotone"
-              dataKey="net"
-              stroke="rgba(226,223,245,0.6)"
-              strokeWidth={1.5}
-              dot={{ fill: 'rgba(226,223,245,0.6)', r: 3, strokeWidth: 0 }}
-              activeDot={{ r: 5, fill: '#e2dff5' }}
+              stroke="var(--accent)"
+              strokeWidth={1.75}
+              dot={{ fill: 'var(--accent)', r: 3, strokeWidth: 0 }}
+              activeDot={{ r: 5, fill: 'var(--accent)' }}
               animationDuration={700}
               animationEasing="ease-out"
             />

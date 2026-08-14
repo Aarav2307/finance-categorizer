@@ -1,19 +1,36 @@
+// Archive-ink category palette — deep, desaturated pigments that read as
+// filing-cabinet tabs rather than neon chart defaults. Every value is
+// WCAG-AA verified against the paper base, the card surface, and its own
+// 15% pill tint (see mutedPillStyle below); none of them sit near the
+// ink-navy interface accent, so category color can never be mistaken for
+// "this is the action."
+// Archive-ink category palette. Derived in LCh rather than hand-picked: hues
+// walked around the wheel (money-green, health-red and transport-blue kept on
+// convention), lightness solved per-pigment to the darkest value that clears
+// WCAG AA three ways — as text on its own 15% pill tint, on the card, and on
+// the paper base. Neutrals (Zelle, Other) hold low chroma on purpose so they
+// read as "unclassified" rather than as another category.
+//
+// The AA-on-own-tint rule forces every pigment into a narrow dark band, which
+// caps how far apart 15 hues can sit (min pairwise ΔE ≈ 13 — comfortably above
+// the ~2.3 JND). Color is the secondary cue here; every pill carries its label,
+// per PRODUCT.md's no-color-only-signaling rule.
 export const CATEGORY_COLORS = {
-  Groceries:          '#00c853',
-  Dining:             '#ff6b35',
-  Transport:          '#3d5afe',
-  Shopping:           '#ff9100',
-  Utilities:          '#1de9b6',
-  Housing:            '#2979ff',
-  Health:             '#ff1744',
-  Entertainment:      '#d500f9',
-  Subscriptions:      '#00e5ff',
-  Education:          '#b8860b',
-  Income:             '#00e676',
-  Transfers:          '#f50057',
-  Zelle:              '#64748b',
-  'Credit Card Bill': '#ef4444',
-  Other:              '#ff6e40',
+  Groceries:          '#4d692b',
+  Dining:             '#904b34',
+  Transport:          '#006690',
+  Shopping:           '#875528',
+  Utilities:          '#006d58',
+  Housing:            '#2c619d',
+  Health:             '#98445b',
+  Entertainment:      '#6e528e',
+  Subscriptions:      '#006a74',
+  Education:          '#6f5d1c',
+  Income:             '#2e6a39',
+  Transfers:          '#8d4875',
+  Zelle:              '#53606a',
+  'Credit Card Bill': '#974546',
+  Other:              '#775a52',
 }
 
 // Single source of truth for "this category, rendered as a pill" — every

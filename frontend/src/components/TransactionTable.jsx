@@ -34,7 +34,7 @@ async function exportPDF(label) {
   const { default: jsPDF } = await import('jspdf')
   const { default: html2canvas } = await import('html2canvas')
 
-  const BG = '#080c18'
+  const BG = '#faf9f7'
   const PADDING = 40  // px on each side at scale 2 (effective 80px)
   const PDF_W = 900   // logical px width for PDF pages
 

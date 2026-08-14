@@ -57,7 +57,7 @@ export default function SummaryPanel({ summary }) {
             <button
               key={cat}
               className={`filter-pill ${hidden.has(cat) ? 'hidden' : ''}`}
-              style={hidden.has(cat) ? {} : mutedPillStyle(CATEGORY_COLORS[cat] ?? '#aeaeb2')}
+              style={hidden.has(cat) ? {} : mutedPillStyle(CATEGORY_COLORS[cat] ?? '#6e6257')}
               onClick={() => toggle(cat)}
             >
               {cat}
@@ -81,7 +81,7 @@ export default function SummaryPanel({ summary }) {
               stroke="transparent"
             >
               {chartData.map(entry => (
-                <Cell key={entry.category} fill={CATEGORY_COLORS[entry.category] ?? '#aeaeb2'} />
+                <Cell key={entry.category} fill={CATEGORY_COLORS[entry.category] ?? '#6e6257'} />
               ))}
             </Pie>
             <Tooltip content={<CustomTooltip />} />

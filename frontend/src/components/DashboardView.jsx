@@ -275,7 +275,7 @@ function TransactionTable({ rows, caption, reduceMotion, baseDelay = 0 }) {
               {t.amount < 0 ? '−' : '+'}${fmtAmt(Math.abs(t.amount))}
             </td>
             <td className="dash-txn-cat">
-              <span className="dash-cat-dot" style={{ background: CATEGORY_COLORS[t.category] ?? '#aeaeb2' }} />
+              <span className="dash-cat-dot" style={{ background: CATEGORY_COLORS[t.category] ?? '#6e6257' }} />
               {t.category}
             </td>
           </motion.tr>
@@ -417,7 +417,7 @@ function DashboardBody({ data, monthParam, monthLabel, onViewHistory }) {
                           aria-label={`${c.category}: $${fmtAmt(c.amount)}, ${c.pct.toFixed(0)} percent of spending. Show ${c.category} transactions for this month`}
                           onClick={() => toggleDrill({ key, label: c.category, category: c.category })}
                         >
-                          <span className="dash-cat-dot" style={{ background: CATEGORY_COLORS[c.category] ?? '#aeaeb2' }} />
+                          <span className="dash-cat-dot" style={{ background: CATEGORY_COLORS[c.category] ?? '#6e6257' }} />
                           <span className="dash-cat-name">{c.category}</span>
                           <span className="dash-cat-amount">${fmtAmt(c.amount)}</span>
                           <span className="dash-cat-pct">{c.pct.toFixed(0)}%</span>
@@ -427,7 +427,7 @@ function DashboardBody({ data, monthParam, monthLabel, onViewHistory }) {
                               className="dash-cat-bar-fill"
                               style={{
                                 transform: barsReady ? `scaleX(${c.pct / 100})` : 'scaleX(0)',
-                                background: CATEGORY_COLORS[c.category] ?? 'rgba(255,255,255,0.25)',
+                                background: CATEGORY_COLORS[c.category] ?? 'rgba(26,29,38,0.18)',
                                 transitionDelay: `${i * 55}ms`,
                               }}
                             />

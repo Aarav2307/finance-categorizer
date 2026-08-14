@@ -2,33 +2,33 @@
 name: Finance Categorizer
 description: A local-first finance dashboard for monthly transaction review, categorization, and spending trends
 colors:
-  bg-base: "#08080f"
-  bg-surface: "#0f0f1a"
-  bg-elevated: "#16162a"
-  border: "rgba(255,255,255,0.07)"
-  border-hover: "rgba(255,255,255,0.14)"
-  accent: "#7c6fda"
-  accent-bright: "#9b8ee8"
-  accent-glow: "rgba(124,111,218,0.2)"
-  text-primary: "#f0f0fa"
-  text-secondary: "#8888aa"
-  text-muted: "#55556a"
-  green: "#34d399"
-  red: "#f87171"
-  yellow: "#fbbf24"
+  bg-base: "#eceae5"
+  bg-surface: "#faf9f7"
+  bg-elevated: "#ffffff"
+  border: "rgba(26,29,38,0.10)"
+  border-hover: "rgba(26,29,38,0.22)"
+  accent: "#1f3a5f"
+  accent-bright: "#2d5486"
+  accent-glow: "rgba(31,58,95,0.14)"
+  text-primary: "#1a1d26"
+  text-secondary: "#464b5a"
+  text-muted: "#61677b"
+  green: "#1e6f50"
+  red: "#a33327"
+  yellow: "#7d5b0e"
 typography:
   display:
-    fontFamily: "Inter, system-ui, sans-serif"
+    fontFamily: "Fraunces, Georgia, serif"
     fontSize: "4rem"
-    fontWeight: 800
-    lineHeight: 1.07
-    letterSpacing: "-2.5px"
+    fontWeight: 600
+    lineHeight: 1.05
+    letterSpacing: "-0.025em"
   headline:
-    fontFamily: "Inter, system-ui, sans-serif"
+    fontFamily: "Fraunces, Georgia, serif"
     fontSize: "1.7rem"
-    fontWeight: 800
+    fontWeight: 600
     lineHeight: 1.2
-    letterSpacing: "-0.03em"
+    letterSpacing: "-0.015em"
   title:
     fontFamily: "Inter, system-ui, sans-serif"
     fontSize: "1rem"
@@ -48,9 +48,9 @@ typography:
     lineHeight: 1.3
     letterSpacing: "0.07em"
 rounded:
-  sm: "6px"
-  md: "10px"
-  lg: "16px"
+  sm: "3px"
+  md: "5px"
+  lg: "8px"
   pill: "999px"
 spacing:
   xs: "0.4rem"
@@ -79,7 +79,7 @@ components:
     rounded: "{rounded.md}"
     padding: "0.6rem 0.9rem"
   pill:
-    backgroundColor: "{colors.bg-surface}"
+    backgroundColor: "{colors.bg-elevated}"
     textColor: "{colors.text-secondary}"
     rounded: "{rounded.pill}"
     padding: "0.28rem 0.85rem"
@@ -89,136 +89,146 @@ components:
 
 ## 1. Overview
 
-**Creative North Star: "The Quiet Ledger"**
+**Creative North Star: "The Paper Ledger"**
 
-A finance tool that looks like it keeps a careful record, not one that's trying to sell you something. The surface sits in near-total darkness (#08080f) so the numbers, not the chrome, hold the user's attention during a long monthly review session. One muted violet (#7c6fda) carries every signal that matters: a focus ring, a primary action, a glow under a button. Everywhere else, the palette stays quiet, deep, and tonal, layered in three steps of near-black (base, surface, elevated) rather than dressed up with shadows or color blocking.
+A private financial record printed on good paper, not an app glowing in the dark. The page is a sheet of cool stone-grey stock (#eceae5) — a desk, not a screen — and every card is a lighter sheet laid on top of it, separated by the soft shadow paper casts rather than by a change in tone. One deep ink navy (#1f3a5f) carries every interface signal: the primary action, the focus ring, the active nav underline, the ruled line at the top of the page. Everywhere else the surface stays quiet, warm-neutral, and printed.
 
-This system explicitly rejects the gradient-hero-card, stat-tile SaaS template and the cartoon-bright consumer-budgeting look. There is no mascot energy here, no badges, no playful chart skins. Confidence comes from restraint: thin 1px borders that barely register until hover, type that holds its hierarchy through weight rather than ornament, and a single accent that earns attention by how rarely it competes for it.
+The metaphor does real work. A ledger is a document you *read*, not an interface you *operate*: it has ruled lines instead of boxes, ink weights instead of glows, and margins instead of chrome. That's why the display face is a serif — this system's one moment of voice — set against a clean grotesque for every number, label, and table cell, where legibility over a long review session beats character. It's also why the corners are tight (3–8px, architectural) rather than softly rounded: precision instruments have crisp edges.
+
+This system explicitly rejects both the "SaaS dark mode" look it replaces and the cartoon-bright consumer-budgeting aesthetic. There is no gradient, no glass, no glow, no mascot energy. Confidence comes from restraint: hairline ink rules, generous white space around dense data, and a single accent that earns attention by how rarely it competes for it.
 
 **Key Characteristics:**
-- Near-black, three-step tonal surface stack (base → surface → elevated), no pure black and no warm neutrals
-- One accent color (muted violet, #7c6fda) doing all the signaling work: focus, primary actions, glow, links
-- Flat cards with hairline borders that only brighten on hover; depth implied by tone, not shadow
-- Type carries hierarchy through weight and negative letter-spacing on display sizes, not decoration
-- Category and status color exist only inside data visualizations (charts, pills, deltas) — never as page chrome
+- Light, paper-toned surface stack (desk → sheet → floating), never pure white as the page ground
+- One accent (ink navy, #1f3a5f) doing all the signaling work — flat fill, never a gradient
+- Elevation is a *cast shadow*, not a tonal step — the inverse of a dark system, where "brighter" means "raised"
+- A serif display voice over a grotesque body; the serif appears only at the top of the type scale
+- Tight, architectural radii (3/5/8px) — no soft app-rounding
+- Category and status color exist only inside data (charts, pills, deltas) — never as page chrome
 
-## 2. Colors: The Quiet Ledger Palette
+## 2. Colors: The Paper Ledger Palette
 
-A near-monochrome dark system built on three tonal layers, with one accent color doing all of the signaling and a small reporting palette reserved strictly for data (category charts, gains/losses, status).
+A light, near-monochrome system built on three paper tones, with one ink accent doing all the signaling and a desaturated "archive pigment" palette reserved strictly for data. **Every value below is WCAG-AA verified against the surfaces it actually lands on** — see the Contrast Rule at the end of this section.
 
 ### Primary
-- **Muted Violet** (`#7c6fda`): the system's one quiet signal. Appears on primary buttons, active nav states, focus rings, links, badges, and as a soft ambient glow (`rgba(124,111,218,0.2)`) under interactive elements. It is rare by design — when it shows up, it means "this is the action" or "this is active."
-- **Bright Periwinkle** (`#9b8ee8`): the lifted half of the accent gradient on primary buttons and avatars (`linear-gradient(135deg, #7c6fda, #9b8ee8)`). Never used solo; it exists to give the accent a sense of depth on raised surfaces.
+- **Ink Navy** (`#1f3a5f`): the system's one signal. Primary buttons, active nav states, focus rings, links, the top margin rule, the net-trend line on charts, and the avatar. Flat fill only — a gradient here would read as the SaaS template this system rejects.
+- **Lifted Navy** (`#2d5486`): hover state for the accent, and the accent's text-weight variant where full navy would be too heavy against a tint. Never used as a gradient partner.
 
 ### Neutral
-- **Void** (`#08080f`): the base canvas. The deepest layer; everything else sits on top of it.
-- **Surface** (`#0f0f1a`): the resting plane for cards, panels, and tables — one step lifted from Void.
-- **Elevated** (`#16162a`): the plane for things that float above content — dropdown menus, inputs, skeleton states, tooltips.
-- **Hairline Border** (`rgba(255,255,255,0.07)`) / **Hover Border** (`rgba(255,255,255,0.14)`): the only structural lines in the system. They exist to be almost invisible at rest and to brighten, not thicken, on interaction.
-- **Ledger White** (`#f0f0fa`): primary text and the brightest value in the system, reserved for things that must be read first (headline numbers, active labels).
-- **Quiet Grey** (`#8888aa`): secondary text — labels, captions, supporting copy that should recede behind the primary figure.
-- **Faint Grey** (`#55556a`): muted text — placeholders, timestamps, disabled states, anything that should be present but not compete.
+- **Stone Paper** (`#eceae5`): the page ground — the desk the sheets sit on. Deliberately not white, so that white cards have something to sit *on*.
+- **Sheet** (`#faf9f7`): the resting plane for cards, panels, and tables — a lighter sheet laid on the desk.
+- **Bright Sheet** (`#ffffff`): the plane for things that float above content — inputs, dropdown menus, tooltips. In a light system, pure white is the *top* of the elevation stack, not the base.
+- **Ink Hairline** (`rgba(26,29,38,0.10)`) / **Hover Hairline** (`rgba(26,29,38,0.22)`): the only structural lines in the system, built from the text ink rather than from black, so rules feel drawn rather than boxed.
+- **Ink** (`#1a1d26`): primary text and the darkest value in the system, reserved for what must be read first (headline numbers, active labels).
+- **Graphite** (`#464b5a`): secondary text — labels, captions, supporting copy that should recede behind the primary figure.
+- **Pencil** (`#61677b`): muted text — card titles, table meta, timestamps, empty-state copy. **This is a full-strength text tone, not a decorative grey**: it clears 4.5:1 on both paper and card. The first draft of this palette set it at `#7b8090` on the assumption it was placeholder-only, and 50+ real AA failures across every surface came from exactly that assumption.
+
+The three ink weights are stepped evenly in luminance (gaps of ~0.058 and ~0.066), so hierarchy stays visible without any of them dropping below AA.
 
 ### Reporting Palette (data only)
-- **Gain Green** (`#34d399`), **Loss Red** (`#f87171`), **Watch Yellow** (`#fbbf24`): reserved exclusively for financial meaning — positive/negative deltas, income vs. spending, recurring-charge status. The category palette (in `constants.js`, e.g. Groceries `#00c853`, Dining `#ff6b35`, Transport `#3d5afe`) follows the same rule: vivid hues exist only inside charts, pills, and legends, never as page chrome.
+- **Ledger Green** (`#1e6f50`), **Ledger Red** (`#a33327`), **Ledger Amber** (`#7d5b0e`): reserved exclusively for financial meaning — positive/negative deltas, income vs. spending, recurring-charge status. These are *printed* colors, deep enough to read as ink on paper rather than as UI status lights.
+- **Category pigments** (in `constants.js`): fifteen desaturated archive tones — moss, rust, steel, ochre, verdigris, plum, umber — that read like filing-cabinet tabs.
+
+**These are derived, not picked.** Each pigment's hue is assigned deliberately (money-green, health-red and transport-blue follow convention; the rest are spaced around the wheel), and its *lightness is solved* — walked down in LCh until it clears 4.5:1 three ways: as text on its own 15% pill tint **over a zebra-striped row** (the darkest surface a pill actually lands on), on the card, and on the paper base. Hand-picking 15 hexes against 3 contrast constraints and 105 pairwise distances does not converge; the generator that produced them is worth rerunning rather than nudging a hex by hand.
+
+Because the AA-on-own-tint rule forces every pigment into a narrow dark band, hue is doing most of the separation work: minimum pairwise ΔE lands around 13 — comfortably above the ~2.3 just-noticeable difference, but not so far apart that any pigment shouts. This is why **every pill carries its label**: color is the secondary cue here, per PRODUCT.md's no-color-only-signaling rule.
 
 ### Token Composition
-Translucent fills (confirmation badges, status washes, animated highlights) are built from the same hex values two ways: literal `rgba(124,111,218,0.X)` / `rgba(248,113,113,0.X)` for the accent and red, and a dedicated `--green-rgb: 52, 211, 153` component variable (`rgba(var(--green-rgb), 0.X)`) for green, since CSS can't destructure a hex token into `rgba()` components inline. New translucent-green fills should reuse `--green-rgb` rather than restating the hex in `rgba()` form; new translucent reds and violets follow the existing literal-`rgba()` convention already established by `.delete-btn` and the accent glow.
+Translucent fills are built from `--accent-rgb`, `--green-rgb`, `--red-rgb`, and `--yellow-rgb` component variables via `rgba(var(--token-rgb), 0.X)`, since CSS can't destructure a hex token inline. **Use these tokens — do not restate a hex in `rgba()` form.** The previous system accumulated dozens of literal `rgba(124,111,218,…)` values that all had to be found and rewritten by hand during the redesign; the component-variable convention exists specifically so that never happens again.
 
 ### Named Rules
-**The One Signal Rule.** Muted Violet is the only accent used for interface chrome (actions, focus, active state, glow). If a second "brand" color appears outside of a chart or category pill, it's a mistake — route it back to violet or to a neutral.
+**The One Signal Rule.** Ink Navy is the only accent used for interface chrome (actions, focus, active state, the top rule). If a second "brand" color appears outside a chart or category pill, it's a mistake — route it back to navy or to a neutral. This rule is load-bearing: this codebase has twice shipped a category color that collided with the interface accent, and both times it made "selected" and "categorized" visually ambiguous.
 
-**The Tonal Depth Rule.** Depth comes from moving one step up the Void → Surface → Elevated stack, never from drop shadows on resting elements. Shadows are reserved for things that visually float above the page (menus, modals, tooltips), at `0 8px 32px rgba(0,0,0,0.5–0.65)`.
+**The Cast-Shadow Rule.** Depth comes from a soft shadow beneath a lighter sheet, never from making a surface *brighter* — in a light system there is nothing above white to lift into. Resting cards get `--shadow-resting`; things that genuinely float (menus, tooltips, the auth card) get `--shadow-float`.
+
+**The Contrast Rule.** Any new color — a category pigment, a status tint, a text tone — must be verified against every surface it can *actually* land on before it ships, not eyeballed. Two things this rule caught during the redesign, both invisible to the eye and to a static palette check:
+
+1. A token assumed to be "decorative grey" was in fact carrying card titles and empty states, failing AA in ~50 places.
+2. Category pills were verified against the card but *render* on zebra-striped rows, which are fractionally darker — enough to put eight pigments at 4.45:1 instead of 4.5:1.
+
+The lesson generalizes: verify against the composited background the browser actually paints, not the one you think is behind the element. The live checker in `scratchpad/pw/verify_contrast.mjs` walks the rendered DOM and composites the real background stack — a from-scratch palette is exactly where AA regresses silently, and a finance tool that's hard to read has failed at its only job.
 
 ## 3. Typography
 
-**Display & Body Font:** Inter (with `system-ui, sans-serif` fallback)
+**Display Font:** Fraunces (with `Georgia, 'Times New Roman', serif` fallback)
+**Body & Data Font:** Inter (with `system-ui, sans-serif` fallback)
 
-**Character:** A single, well-weighted grotesque doing every job in the system — display, body, and labels — distinguished only by size, weight, and letter-spacing. This is deliberate: one typeface reads as a considered decision; three would read as indecision in a tool whose entire job is to be trusted with numbers.
+**Character:** A pairing with a clear division of labor. Fraunces — a warm, high-contrast serif with real personality in its terminals — speaks only at the top of the scale, where the product has something to *say*: the upload hero, page titles, month and year markers. Inter handles everything the user has to *read and compare*: transaction rows, amounts, labels, table headers. Numbers stay in the grotesque, always, because tabular alignment and digit legibility over a long reconciliation session matter more than character.
 
 ### Hierarchy
-- **Display** (800, 4rem / `clamp` down on smaller surfaces, line-height 1.07, letter-spacing −2.5px): the upload-screen headline only. The single loudest moment in the product; everywhere else stays well below it.
-- **Headline** (800, 1.7rem, letter-spacing −0.03em): page-level titles (auth card title, year markers in history).
-- **Title** (600, 1rem): card and section headers (`h2`). Quiet, not shouted — weight carries the hierarchy, not size.
-- **Body** (500, 0.875rem, line-height 1.65): transaction rows, form labels, descriptive copy. Generous line-height keeps dense data scannable over a long session.
-- **Label** (600, 0.7–0.78rem, letter-spacing 0.06–0.1em, uppercase where used): category badges, section eyebrows inside cards (e.g. "RECURRING", year-stat captions), pill text. Uppercase is reserved for these short, structural labels only — never for sentences.
+- **Display** (Fraunces 600, 4rem, line-height 1.05, letter-spacing −0.025em): the upload-screen headline only. The single loudest moment in the product.
+- **Headline** (Fraunces 600, 1.6–2rem, letter-spacing −0.015em to −0.02em): page-level titles — auth card title, statement label, dashboard month, history year markers, Accounts heading.
+- **Title** (Inter 600, 1rem): card and section headers (`h2`). Weight carries the hierarchy, not size.
+- **Body** (Inter 500, 0.875rem, line-height 1.65): transaction rows, form labels, descriptive copy.
+- **Label** (Inter 600, 0.7–0.78rem, letter-spacing 0.06–0.1em, uppercase where used): category badges, section eyebrows, pill text. Uppercase is reserved for these short structural labels only — never for sentences.
 
 ### Named Rules
-**The Weight-Over-Size Rule.** Hierarchy is built primarily through font-weight steps (500 → 600 → 700/800) and negative letter-spacing on the largest sizes, not through a wide type scale. Most of the interface lives between 0.7rem and 1rem; only the upload hero and history year markers break past 1.7rem.
+**The Serif-Speaks-Once Rule.** The serif appears only at Display and Headline tiers. The moment it shows up on a label, a button, or a table cell, the system loses the contrast that makes the headline land — and dense data loses the grotesque's legibility. If you're reaching for the serif below 1.6rem, use weight instead.
+
+**The Weight-Over-Size Rule.** Within the grotesque tiers, hierarchy is built through font-weight steps (500 → 600 → 700), not through a wide type scale. Most of the interface lives between 0.7rem and 1rem.
 
 ## 4. Elevation
 
-The system is tonally layered, not shadow-driven. At rest, every surface is flat: cards and panels separate from the page only through a one-step lift in background tone (Void → Surface) and a near-invisible hairline border. Shadows exist solely as a structural signal that something is floating above the content plane — dropdown menus, statement pickers, chart tooltips — and they're always soft, dark, and ambient, never crisp or colored (except the accent glow on interactive elements, which is its own category).
+The system is shadow-layered, not tone-layered — the exact inverse of the dark system it replaces. A card is a lighter sheet than the desk it sits on, and the shadow underneath it is what says "this is a separate piece of paper." Shadows are always soft, ink-toned (built from `rgba(26,29,38,…)`, never pure black), and diffuse; a hard or dark shadow would read as a drop-shadow effect rather than as paper.
 
 ### Shadow Vocabulary
-- **Ambient Float** (`box-shadow: 0 8px 32px rgba(0,0,0,0.5–0.65)`): dropdown menus, statement pickers, chart tooltips. Signals "this is above the page," not "this card is important."
-- **Accent Glow — Resting** (`box-shadow: 0 4px 18px rgba(124,111,218,0.2)`): primary buttons and submit actions at rest. A soft halo that says "this is the action," not a hard drop shadow.
-- **Accent Glow — Active** (`box-shadow: 0 0 22–40px rgba(124,111,218,0.2)`): hover/focus state for primary actions and the upload dropzone — the glow widens and softens rather than darkening or sharpening.
+- **Resting** (`--shadow-resting`: `0 1px 2px rgba(26,29,38,0.04), 0 2px 8px rgba(26,29,38,0.05)`): every content card — dashboard cards, table wrap, summary, recurring, year blocks. Two layers: a tight contact shadow and a wider ambient one, the way real paper sits.
+- **Float** (`--shadow-float`: `0 4px 12px rgba(26,29,38,0.08), 0 12px 32px rgba(26,29,38,0.12)`): things genuinely above the page — dropdown menus, statement pickers, chart tooltips, the auth card.
 
 ### Named Rules
-**The Float-Or-Flat Rule.** A surface either sits flush on the page (flat, tonal lift only) or visibly floats above it (ambient shadow). There is no in-between "slightly raised card" — that's the lazy SaaS card-on-card look this system rejects.
+**The Two-Layer Shadow Rule.** Every shadow in this system is two layers: a tight, near-opaque contact shadow and a wide, faint ambient one. A single-layer shadow reads as a CSS default; the pair reads as an object resting on a surface.
 
 ## 5. Components
 
-Quiet and structured: components recede at rest and respond with restraint, never with bounce or color shock. Borders brighten by 0.07 → 0.14 opacity on hover; buttons lift 1px and widen their glow; nothing scales past 0.97–1.0. The vocabulary is small on purpose — cards, pills, inputs, and one button form cover nearly the entire product.
+Quiet and structured: components recede at rest and respond with restraint. Borders darken from 0.10 → 0.22 ink opacity on hover; buttons shift to Lifted Navy; nothing bounces or scales past 0.97–1.0. The vocabulary is small on purpose — cards, pills, inputs, and one button cover nearly the entire product.
 
 ### Buttons
-- **Shape:** 10px radius (`{rounded.md}`) on primary actions; 8px on compact actions (export, small utility buttons).
-- **Primary:** `linear-gradient(135deg, #7c6fda, #9b8ee8)` fill, white text, weight 600, padding `0.6rem 1.5rem`, resting glow `0 4px 18px rgba(124,111,218,0.2)`.
-- **Hover / Focus:** glow widens to `0 0 22px rgba(124,111,218,0.2)` and the button lifts `translateY(-1px)`; on `:active` it compresses to `scale(0.97)`. Transitions run on `box-shadow` and `transform` only, ~0.12–0.18s.
-- **Secondary / Ghost:** `bg-surface` background with a hairline border (`nav-link-light`, `statement-trigger`); text in Quiet Grey, brightening to Ledger White and border to Hover Border on interaction. No fill, no glow — restraint is the differentiator from primary.
+- **Shape:** `{rounded.md}` (5px) on primary actions; `{rounded.sm}` (3px) on compact actions.
+- **Primary:** flat `{colors.accent}` fill, white text, weight 600, padding `0.6rem 1.5rem`. No gradient, no glow.
+- **Hover / Focus:** background shifts to Lifted Navy (`#2d5486`) and the button lifts `translateY(-1px)`; `:active` compresses to `scale(0.97)`.
+- **Secondary / Ghost:** `bg-surface` background with an ink hairline; Graphite text darkening to Ink, border darkening to Hover Hairline on interaction. No fill — restraint is the differentiator from primary.
 
 ### Pills & Badges
-- **Filter / type pills:** `bg-surface` fill, hairline border, 999px radius, Quiet Grey text that turns to Bright Periwinkle (`#c4b8ff`) and bolds on active/selected — color signals state, not a border or fill change.
-- **Category pills (`cat-pill`):** 999px radius, 15% category-color tint as background with the full-saturation category color as text. Each category owns one hue from the reporting palette (`constants.js`); never reused for chrome.
-- **Recurring-type badges:** 4px radius, small and dense (0.7rem, weight 600), each charge type (subscription, fixed bill, variable bill, frequent) gets its own muted tint-on-tint pairing.
+- **Filter / type pills:** `{rounded.pill}`, hairline border, Graphite text that shifts to Ink Navy and bolds when active — color signals state, not a fill change.
+- **Category pills (`cat-pill`):** 15% category-pigment tint as background with the full-strength pigment as text, derived from `CATEGORY_COLORS` through `mutedPillStyle()` in `constants.js`. **This helper is the single source of truth for category color** — the transaction table and the chart legends both read from it, so a category cannot render as two different colors on two different screens. Never hand-write a category color.
 
 ### Cards / Containers
-- **Corner Style:** 16px radius (`{rounded.lg}`) for primary content cards (table, summary, recurring, trends); 12–20px for secondary surfaces (history rows, auth card).
-- **Background:** `bg-surface` (#0f0f1a), one tonal step above the page.
-- **Shadow Strategy:** none at rest — see Elevation's Float-Or-Flat Rule. Depth comes from the tonal step and the hairline border alone.
-- **Border:** 1px solid hairline border (`rgba(255,255,255,0.07)`), brightening to `rgba(255,255,255,0.14)` on hover. This is the system's only "interactive card" cue — never a background-color shift.
+- **Corner Style:** `{rounded.lg}` (8px) for content cards; `{rounded.md}` (5px) for compact rows (history rows, account cards).
+- **Background:** `bg-surface` (#faf9f7), a lighter sheet on the stone-paper desk.
+- **Shadow:** `--shadow-resting` at rest — see the Cast-Shadow Rule.
+- **Border:** 1px ink hairline, darkening to Hover Hairline on hover.
 - **Internal Padding:** 1.75rem (`{spacing.lg}`) standard; 2.5–3rem for centered, single-focus surfaces (auth card, upload dropzone).
 
 ### Inputs / Fields
-- **Style:** `bg-elevated` background (one step brighter than cards, since inputs float conceptually above the surface they sit in), hairline border, 8–10px radius, Ledger White text, Faint Grey placeholder.
-- **Focus:** border brightens to `rgba(124,111,218,0.5)` — a direct, single-property shift. No glow, no outline ring on inputs (glow is reserved for buttons and the dropzone).
-- **Error:** red (`#fc8181` / `#f87171`) text directly beneath the field; no red border or background wash.
+- **Style:** `bg-elevated` (pure white — inputs float above the sheet they sit in), ink hairline, `{rounded.md}`, Ink text, Pencil placeholder.
+- **Focus:** border shifts to `rgba(var(--accent-rgb),0.5)` — a single-property change, no ring or glow.
+- **Error:** Ledger Red text directly beneath the field; no red border or background wash.
 
 ### Navigation
-- **Style:** flat text links (`nav-link`) in Quiet Grey, brightening to Ledger White on hover, with a 1.5px accent underline that scales in from `scaleX(0)` to `scaleX(1)` — the only "moving chrome" element in the system, and it's reserved for primary navigation alone.
-- **Top bar:** `rgba(8,8,15,0.8)` translucent fill with `blur(20px)` backdrop-filter, hairline bottom border — a quiet glass effect used exactly once, structurally, not decoratively.
+- **Style:** flat text links in Graphite, darkening to Ink on hover, with a 1.5px navy underline that scales in from `scaleX(0)` — the only moving chrome in the system, reserved for primary navigation.
+- **Top bar:** `rgba(236,234,229,0.82)` translucent paper with `blur(20px)` backdrop-filter and a hairline bottom rule.
+- **Page rule:** a flat 2px navy line pinned to the top edge of every page — the ledger's margin rule. Flat ink, full width, no gradient.
 
-### Proportional Bars (Category Breakdown)
-- **Style:** each row in the dashboard's top-categories list (`dash-cat-item`) is a clickable grid: a 7px category-color dot, name in Quiet Grey, amount in Ledger White (weight 600), percentage in Faint Grey, and underneath, a hairline 3px track (`bg-elevated`) filled to the category's share of spend in that category's own hue.
-- **Motion:** the fill animates in from `scaleX(0)` with `transform-origin: left` over 0.55s on a custom ease (`cubic-bezier(0.25,0.1,0.25,1)`) — a single deliberate reveal per row, not a uniform list-stagger reflex. Respects `prefers-reduced-motion` (transition removed).
-- **State:** row background brightens to `bg-elevated` on hover and to the accent glow wash (`accent-glow`) when the category is the active drill-down filter — selection reads through background tint, never through the bar's own color.
-
-### Data Tables (Recent Transactions)
-- **Style:** borderless `border-collapse` table; each row is separated only by a hairline bottom border (`var(--border)`), matching the system's "structure through hairlines, not boxes" philosophy. No header chrome beyond a visually-hidden (`sr-only`) `<th>` row for assistive tech.
-- **Hover / Focus:** the entire row's cells lift one tonal step to `bg-elevated`, **and** the leading cell's left edge brightens from `transparent` to Muted Violet (`2px solid var(--accent)`). This is the row-hover analogue of the Tonal Depth Rule's "brighten, don't materialize" treatment — the edge exists at `2px solid transparent` at rest and only gains color on interaction, so it reads as a focus cue, not a static decorative stripe (see the Named Rule below).
-- **Cell roles:** date and account in Faint Grey (de-emphasized, supporting), transaction name in Ledger White, amount in weight-600 with Gain Green / Loss Red by sign, category as a small muted label with its category-color dot.
-
-### Drill-down / Contextual Filter Header
-- **Style:** a quiet, label-weight (`0.72rem`, uppercase, `0.12em` tracking, Faint Grey) line that states the active filter in prose ("Showing **Groceries** · 14 transactions"), with the filtered term itself lifted to Bright Periwinkle. A plain-text "Clear filter" action sits opposite, in Quiet Grey brightening to Ledger White on hover — no button chrome, because clearing a filter is a low-stakes, frequent action that shouldn't compete visually with primary actions.
-- **Empty state:** when the filter matches nothing, the panel collapses to a single muted sentence rather than an illustrated empty state — consistent with the system's preference for typographic restraint over decorative emptiness (the History view's empty state follows the same logic, deliberately stating the fact in prose with no icon).
-
-### Inline Load Errors
-- **Style:** a flat, bordered block in a translucent red wash (`rgba(248,113,113,0.06)` fill, `rgba(248,113,113,0.2)` border, 16px radius) — the system's only sanctioned use of color-as-background, reserved strictly for error states. Body copy stays in Quiet Grey with the failing detail emphasized in Loss Red; a ghost-style retry button (`bg-elevated`, hairline border) sits below, never inside the tinted block.
+### Data Tables
+- **Style:** borderless `border-collapse`; rows separated only by an ink hairline. Even rows carry a `rgba(26,29,38,0.025)` wash — barely-there ruling, the way ledger paper is banded.
+- **Hover:** the row's cells lift to `bg-elevated` (white) and the leading cell's left edge darkens from transparent to Ink Navy. The edge exists at `2px solid transparent` at rest, so it reads as a focus cue, not a static stripe.
+- **Cell roles:** date and account in Pencil, transaction name in Ink, amount in weight-600 with Ledger Green / Ledger Red by sign, category as a `cat-pill`.
+- **Horizontal scroll:** any table wider than its container sits in `.table-scroll`, which carries a two-part background — a "cover" gradient in the card color and an ink "shadow" gradient — so a truncated table visibly announces that it scrolls. **This is required, not optional:** the table's `min-width: 640px` will silently hide the Amount and Category columns on a phone otherwise.
 
 ## 6. Do's and Don'ts
 
 ### Do:
-- **Do** keep the page in the three-step tonal stack (#08080f → #0f0f1a → #16162a); every surface's depth should be readable from its background alone.
-- **Do** let Muted Violet (#7c6fda) be the only chrome accent — focus rings, primary actions, active nav, glows. If it shows up twice in the same view doing two different jobs, that's the system working as intended.
-- **Do** reserve saturated color (the reporting palette and `CATEGORY_COLORS`) for data: charts, pills, deltas, badges. These are the only places vivid hue belongs.
-- **Do** build hierarchy with font-weight (500/600/700/800) and tight letter-spacing on display sizes, keeping the type scale narrow (0.7rem–1.7rem covers nearly everything; 4rem is reserved for the single hero moment).
-- **Do** use the Float-Or-Flat rule: flat tonal cards at rest, soft ambient shadows (`0 8px 32px rgba(0,0,0,0.5-0.65)`) only for things that visually float above the page.
+- **Do** keep the page on stone paper (#eceae5) with sheets (#faf9f7) on top; white (#ffffff) is the *floating* layer, not the ground.
+- **Do** let Ink Navy be the only chrome accent — actions, focus, active nav, the top rule.
+- **Do** reserve saturated color (the reporting palette and `CATEGORY_COLORS`) for data: charts, pills, deltas.
+- **Do** derive every category color from `mutedPillStyle(CATEGORY_COLORS[cat])` so the table and the charts can never disagree.
+- **Do** verify contrast for any new color against every surface it lands on, before shipping.
+- **Do** use the two-layer shadow tokens for elevation, and keep radii tight (3/5/8px).
 
 ### Don't:
-- **Don't** add gradient hero cards, stat-tile templates, or "enterprise analytics" dashboard chrome — PRODUCT.md names these directly as anti-references, and this system's whole point is that it doesn't look like it's selling anything.
-- **Don't** introduce gamified, consumer-budgeting-app energy: no badges-as-rewards, no cartoon chart skins, no mascot copy, no over-friendly micro-copy. The category pills and recurring badges are informational, not playful.
-- **Don't** use `border-left`/`border-right` colored stripes as *static decorative* accents on cards or list rows — every card uses a full hairline border; a stripe would be the one inconsistent shape in the system. The one exception is the recent-transactions table, where the leading cell's edge sits at `2px solid transparent` and only brightens to violet on row hover/focus — that's the Tonal Depth Rule's "brighten on interaction" treatment applied to a table row, not a static stripe. If you're adding a colored edge that's visible at rest, it's the banned pattern; if it only appears on interaction as a focus cue, it's this exception.
-- **Don't** add drop shadows to resting cards, or stack "card on card" — depth comes from the tonal lift (Void → Surface → Elevated), never from shadow-on-flat-surface layering.
-- **Don't** introduce a second accent hue for interface chrome. If something needs to stand out, widen the violet glow or shift weight/contrast — don't reach for a new color.
-- **Don't** push the type scale past what's already here: no fonts beyond Inter, no display sizes beyond 4rem, no letter-spacing tighter than −2.5px. The narrow scale is what keeps a data-dense surface calm.
+- **Don't** reintroduce gradients — not on buttons, not on avatars, not on chart bars. Flat ink is the whole point; a gradient fill is the SaaS tell this system was built to escape.
+- **Don't** add glows. The previous system signaled interactivity with a violet halo; on paper, emphasis is weight and darkness, never luminosity.
+- **Don't** use the serif below the Headline tier, and don't set numbers in it — see the Serif-Speaks-Once Rule.
+- **Don't** write a literal `rgba(31,58,95,…)`; use `rgba(var(--accent-rgb), …)`. Same for green, red, and amber.
+- **Don't** introduce a second accent hue for chrome. If something needs to stand out, increase weight or contrast — don't reach for a new color.
+- **Don't** signal elevation by making a surface brighter, or add a resting card shadow heavier than `--shadow-resting` — a card that looks like it's hovering reads as a modal.
+- **Don't** add gamified consumer-budgeting energy: no reward badges, no cartoon chart skins, no mascot copy. The pills and badges are informational.

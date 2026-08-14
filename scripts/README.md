@@ -1,0 +1,44 @@
+# Design-system verification scripts
+
+Two scripts that keep "The Paper Ledger" palette honest (see [DESIGN.md](../DESIGN.md) §2).
+
+## `gen-palette.mjs`
+
+Derives the 15 `CATEGORY_COLORS` in `frontend/src/constants.js`. Hues are
+assigned deliberately; **lightness is solved**, not chosen — each pigment is
+walked down in LCh until it clears WCAG AA 4.5:1 three ways:
+
+- as text on its own 15% pill tint, over a **zebra-striped table row** (the
+  darkest surface a pill actually renders on)
+- as text on the card surface
+- as text on the paper base
+
+It also reports perceptual distance (CIE76 ΔE) between every pair and against
+the ink-navy interface accent.
+
+```bash
+node scripts/gen-palette.mjs
+```
+
+Prints a paste-ready `CATEGORY_COLORS` block. **Edit the hue/chroma table in
+this script and regenerate — don't hand-tune the hexes in `constants.js`.**
+Hand-picking 15 values against 3 contrast constraints and 105 pairwise
+distances doesn't converge.
+
+## `verify-contrast.mjs`
+
+Walks the **live rendered app** and measures the real computed contrast of
+every text node on all 7 surfaces, compositing the actual background stack
+(including translucent parents) rather than assuming what's behind an element.
+
+Requires the dev server running (`cd frontend && npm run dev`) and `playwright`
+installed. Exits after printing per-surface results.
+
+```bash
+node scripts/verify-contrast.mjs
+```
+
+This catches what a static palette check can't — a token used somewhere its
+author didn't intend, or an element whose effective background differs from
+the nominal one. Both classes of bug shipped during the redesign and were only
+found this way; see DESIGN.md's *Contrast Rule*.
