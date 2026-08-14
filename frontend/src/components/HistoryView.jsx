@@ -13,7 +13,7 @@ const cardVariants = {
   visible: { opacity: 1, y: 0, transition: { duration: 0.28, ease: 'easeOut' } },
 }
 
-export default function HistoryView({ uploads, onView, onDelete, onViewDashboard, onViewCombined, onRenameLabel }) {
+export default function HistoryView({ uploads, onView, onDelete, onViewDashboard, onViewCombined, onRenameLabel, onViewAccounts, onUpload, userBadge }) {
   const [editingId, setEditingId] = useState(null)
   const [editValue, setEditValue]   = useState('')
   const [editError, setEditError]   = useState('')
@@ -66,7 +66,11 @@ export default function HistoryView({ uploads, onView, onDelete, onViewDashboard
     <div className="history-nav">
       <button className="back-btn" onClick={onViewDashboard} aria-label="Back to dashboard">← Dashboard</button>
       <span className="history-nav-title">History</span>
-      <div />
+      <div className="dashboard-nav-right">
+        <button className="nav-link" onClick={onViewAccounts}>Accounts</button>
+        <button className="nav-link" onClick={onUpload}>↑ Upload</button>
+        {userBadge}
+      </div>
     </div>
   )
 
@@ -212,6 +216,7 @@ export default function HistoryView({ uploads, onView, onDelete, onViewDashboard
                                 className="label-display"
                                 onClick={() => startEdit(u)}
                                 aria-label={`Rename statement "${u.label}"`}
+                                title="Rename"
                               >
                                 <span className="history-label-text">{u.label}</span>
                                 <span className="label-pencil" aria-hidden="true">✎</span>
@@ -241,6 +246,7 @@ export default function HistoryView({ uploads, onView, onDelete, onViewDashboard
                                   className="history-delete-btn"
                                   onClick={() => askDelete(u.id)}
                                   aria-label={`Delete statement "${u.label}"`}
+                                  title="Delete"
                                 >
                                   <span aria-hidden="true">✕</span>
                                 </button>

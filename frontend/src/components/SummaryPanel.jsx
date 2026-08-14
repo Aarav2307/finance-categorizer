@@ -2,21 +2,8 @@ import { useState } from 'react'
 import {
   PieChart, Pie, Tooltip, ResponsiveContainer, Cell, Legend,
 } from 'recharts'
-import { CATEGORY_COLORS } from '../constants'
+import { CATEGORY_COLORS, mutedPillStyle } from '../constants'
 import { fmtAmt } from '../format'
-
-// Convert a full-brightness hex color to a muted pill style
-function mutedPillStyle(hex) {
-  if (!hex || hex.length < 7) return {}
-  const r = parseInt(hex.slice(1, 3), 16)
-  const g = parseInt(hex.slice(3, 5), 16)
-  const b = parseInt(hex.slice(5, 7), 16)
-  return {
-    background: `rgba(${r},${g},${b},0.15)`,
-    color: hex,
-    border: `1px solid rgba(${r},${g},${b},0.3)`,
-  }
-}
 
 function CustomTooltip({ active, payload }) {
   if (!active || !payload?.length) return null
@@ -133,6 +120,7 @@ export default function SummaryPanel({ summary }) {
         </p>
       )}
 
+      <div className="table-scroll">
       <table>
         <thead>
           <tr><th>Category</th><th style={{ textAlign: 'right' }}>Total</th></tr>
@@ -148,6 +136,7 @@ export default function SummaryPanel({ summary }) {
           ))}
         </tbody>
       </table>
+      </div>
 
       <div className="totals">
         <div>

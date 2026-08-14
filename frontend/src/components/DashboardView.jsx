@@ -247,6 +247,7 @@ function DashboardSkeleton() {
 
 function TransactionTable({ rows, caption, reduceMotion, baseDelay = 0 }) {
   return (
+    <div className="table-scroll">
     <table className="dash-recent-table">
       <caption className="sr-only">{caption}</caption>
       <thead>
@@ -281,6 +282,7 @@ function TransactionTable({ rows, caption, reduceMotion, baseDelay = 0 }) {
         ))}
       </tbody>
     </table>
+    </div>
   )
 }
 
@@ -488,7 +490,10 @@ function DashboardBody({ data, monthParam, monthLabel, onViewHistory }) {
         transition={{ duration: 0.28, ease: 'easeOut', delay: reduceMotion ? 0 : 0.35 }}
       >
         <div className="dash-card-header">
-          <h3 className="dash-card-title">Recent Transactions</h3>
+          <div>
+            <h3 className="dash-card-title">Recent Transactions</h3>
+            <p className="dash-card-subtitle">Across all accounts — not limited to the month above</p>
+          </div>
           <button className="nav-link" style={{ fontSize: '0.85rem' }} onClick={onViewHistory}>View all →</button>
         </div>
         {recent_transactions.length === 0

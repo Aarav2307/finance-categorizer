@@ -28,10 +28,6 @@ function extractYear(dateStr) {
 
 function fmt(v) { return `$${Math.abs(v).toFixed(2)}` }
 
-function gradId(cat) {
-  return `grad-${cat.toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, '')}`
-}
-
 // ── Tooltips ──────────────────────────────────────────────────────────────────
 
 function Chart1Tooltip({ active, payload, label }) {
@@ -162,17 +158,6 @@ export default function SpendingTrends({ transactions, onChartFilter, year }) {
 
         <ResponsiveContainer width="100%" height={320}>
           <BarChart data={chart1Data} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
-            <defs>
-              {spendingCats.map(cat => {
-                const color = CATEGORY_COLORS[cat] ?? '#aeaeb2'
-                return (
-                  <linearGradient key={cat} id={gradId(cat)} x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%"   stopColor={color} stopOpacity={0.95} />
-                    <stop offset="100%" stopColor={color} stopOpacity={0.45} />
-                  </linearGradient>
-                )
-              })}
-            </defs>
             <XAxis dataKey="month" {...axisProps} />
             <YAxis tickFormatter={v => `$${v}`} {...axisProps} width={60} />
             <Tooltip
@@ -190,7 +175,7 @@ export default function SpendingTrends({ transactions, onChartFilter, year }) {
                 key={cat}
                 dataKey={cat}
                 stackId="a"
-                fill={`url(#${gradId(cat)})`}
+                fill={CATEGORY_COLORS[cat] ?? '#aeaeb2'}
                 radius={i === spendingCats.length - 1 ? [3, 3, 0, 0] : [0, 0, 0, 0]}
                 animationBegin={i * 60}
                 animationDuration={550}
@@ -218,16 +203,6 @@ export default function SpendingTrends({ transactions, onChartFilter, year }) {
 
         <ResponsiveContainer width="100%" height={260}>
           <ComposedChart data={chart2Data} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
-            <defs>
-              <linearGradient id="spendingBarGrad" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%"   stopColor="#f87171" stopOpacity={0.85} />
-                <stop offset="100%" stopColor="#f87171" stopOpacity={0.25} />
-              </linearGradient>
-              <linearGradient id="incomeBarGrad" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%"   stopColor="#34d399" stopOpacity={0.85} />
-                <stop offset="100%" stopColor="#34d399" stopOpacity={0.25} />
-              </linearGradient>
-            </defs>
             <XAxis dataKey="month" {...axisProps} />
             <YAxis tickFormatter={v => `$${v}`} {...axisProps} width={60} />
             <Tooltip
@@ -242,27 +217,28 @@ export default function SpendingTrends({ transactions, onChartFilter, year }) {
                 </span>
               )}
             />
-            <Bar dataKey="spending" fill="url(#spendingBarGrad)" radius={[3,3,0,0]} animationDuration={550} animationEasing="ease-out" />
-            <Bar dataKey="income"   fill="url(#incomeBarGrad)"   radius={[3,3,0,0]} animationDuration={550} animationEasing="ease-out" animationBegin={80} />
+            <Bar dataKey="spending" fill="#f87171" fillOpacity={0.85} radius={[3,3,0,0]} animationDuration={550} animationEasing="ease-out" />
+            <Bar dataKey="income"   fill="#34d399" fillOpacity={0.85} radius={[3,3,0,0]} animationDuration={550} animationEasing="ease-out" animationBegin={80} />
             {/* Glow layer — wide dim stroke */}
             <Line
               type="monotone"
               dataKey="net"
-              stroke="rgba(255,255,255,0.1)"
+              stroke="rgba(155,142,232,0.12)"
               strokeWidth={7}
               dot={false}
               activeDot={false}
               legendType="none"
               isAnimationActive={false}
             />
-            {/* Sharp net line on top */}
+            {/* Sharp net line on top — muted ledger-white, not pure white, so it reads
+                as data rather than the brightest thing on the page */}
             <Line
               type="monotone"
               dataKey="net"
-              stroke="rgba(255,255,255,0.72)"
+              stroke="rgba(226,223,245,0.6)"
               strokeWidth={1.5}
-              dot={{ fill: 'rgba(255,255,255,0.7)', r: 3, strokeWidth: 0 }}
-              activeDot={{ r: 5, fill: '#fff' }}
+              dot={{ fill: 'rgba(226,223,245,0.6)', r: 3, strokeWidth: 0 }}
+              activeDot={{ r: 5, fill: '#e2dff5' }}
               animationDuration={700}
               animationEasing="ease-out"
             />

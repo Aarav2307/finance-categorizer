@@ -10,7 +10,7 @@ function ordinal(n) {
   return `${n}th`
 }
 
-export default function AccountsView({ accounts, onAdd, onDelete, onBack, onUpdateCycle, userBadge }) {
+export default function AccountsView({ accounts, onAdd, onDelete, onBack, onUpdateCycle, onViewHistory, onUpload, userBadge }) {
   const [newName, setNewName] = useState('')
   const [newType, setNewType] = useState('bank')
   const [showForm, setShowForm] = useState(false)
@@ -111,7 +111,11 @@ export default function AccountsView({ accounts, onAdd, onDelete, onBack, onUpda
       <div className="accounts-nav">
         <button className="back-btn" onClick={onBack}>← Back</button>
         <span className="history-nav-title">Accounts</span>
-        {userBadge}
+        <div className="dashboard-nav-right">
+          <button className="nav-link" onClick={onUpload}>↑ Upload</button>
+          <button className="nav-link" onClick={onViewHistory}>History →</button>
+          {userBadge}
+        </div>
       </div>
 
       <motion.div className="accounts-content" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.22, ease: 'easeOut' }}>
@@ -181,6 +185,7 @@ export default function AccountsView({ accounts, onAdd, onDelete, onBack, onUpda
                   className="account-delete-btn"
                   onClick={() => askDelete(a.name)}
                   aria-label={`Remove account "${a.name}"`}
+                  title="Remove"
                 >
                   <span aria-hidden="true">✕</span>
                 </button>

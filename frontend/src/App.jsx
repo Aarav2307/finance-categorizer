@@ -352,6 +352,8 @@ export default function App() {
         onDelete={handleDeleteAccount}
         onUpdateCycle={handleUpdateCycle}
         onBack={() => setView(accountsBackView)}
+        onViewHistory={handleViewHistory}
+        onUpload={() => setView('upload')}
         userBadge={userBadge}
       />
     )
@@ -392,6 +394,9 @@ export default function App() {
           onViewDashboard={() => setView('dashboard')}
           onViewCombined={handleViewCombined}
           onRenameLabel={handleRenameLabel}
+          onViewAccounts={() => goToAccounts('history')}
+          onUpload={() => setView('upload')}
+          userBadge={userBadge}
         />
       </>
     )

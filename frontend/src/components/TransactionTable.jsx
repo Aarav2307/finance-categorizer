@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from 'react'
 import { motion } from 'framer-motion'
 import { fmtAmt } from '../format'
+import { CATEGORY_COLORS, mutedPillStyle } from '../constants'
 
 const CATEGORIES = [
   'Credit Card Bill', 'Dining', 'Education', 'Entertainment', 'Groceries', 'Health', 'Housing',
@@ -125,10 +126,6 @@ async function exportPDF(label) {
 
 function toTitleCase(s) {
   return s.toLowerCase().replace(/\b\w/g, c => c.toUpperCase())
-}
-
-function categorySlug(cat) {
-  return cat.toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, '')
 }
 
 function isJunkWord(word) {
@@ -691,11 +688,11 @@ export default function TransactionTable({ transactions, onCorrect, uploadLabel,
                       onClick={() => startEdit(t)}
                       aria-label={`Change category for ${t.display_name || t.description}, currently ${t.category}`}
                     >
-                      <span className={`cat-pill cat-pill--${categorySlug(t.category)}`}>{t.category}</span>
+                      <span className="cat-pill" style={mutedPillStyle(CATEGORY_COLORS[t.category])}>{t.category}</span>
                       {t.recurring_frequency && (
                         <span className="recurring-badge"><span className="recurring-icon-pulse" aria-hidden="true" /> {t.recurring_frequency}</span>
                       )}
-                      <span className="edit-hint" aria-hidden="true">Edit</span>
+                      <span className="edit-hint" aria-hidden="true">✎</span>
                     </button>
                   )}
                 </td>
