@@ -5,6 +5,7 @@ cache.json
 accounts.json
 users.json
 zelle_names.json
+settle_overrides.json
 
 # Bank statements (real data)
 Statements/

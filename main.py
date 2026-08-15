@@ -19,6 +19,7 @@ from categorize import (
 )
 from clean import clean_description
 import dedup
+import settle
 
 # ── Auth config ───────────────────────────────────────────────────────────────
 SECRET_KEY = "change-this-secret-in-production"
@@ -36,6 +37,7 @@ USERS_PATH = Path(__file__).parent / "users.json"
 HISTORY_DIR = Path(__file__).parent / "history"
 ZELLE_NAMES_PATH = Path(__file__).parent / "zelle_names.json"
 ACCOUNTS_PATH        = Path(__file__).parent / "accounts.json"
+SETTLE_OVERRIDES_PATH = Path(__file__).parent / "settle_overrides.json"
 RECURRING_CACHE_PATH = Path(__file__).parent / "recurring_cache.json"
 RECURRING_CACHE_TTL  = 3600  # seconds
 # Bump when detect_recurring's logic or output shape changes, so cached
@@ -1034,6 +1036,70 @@ class RecurringPayload(BaseModel):
 def get_recurring(payload: RecurringPayload, _: str = Depends(require_auth)):
     txns, patterns = enrich_with_recurring(payload.transactions, date_type.today())
     return {"transactions": txns, "recurring": patterns}
+
+
+# ── Settle Up ─────────────────────────────────────────────────────────────────
+
+def load_settle_overrides() -> dict:
+    try:
+        with open(SETTLE_OVERRIDES_PATH) as f:
+            return json.load(f)
+    except (FileNotFoundError, json.JSONDecodeError):
+        return {}
+
+
+def save_settle_overrides(data: dict) -> None:
+    with open(SETTLE_OVERRIDES_PATH, "w") as f:
+        json.dump(data, f, indent=2)
+
+
+@app.get("/settle/summary")
+def settle_summary(_: str = Depends(require_auth)):
+    """Spending and income restated with peer transfers accounted for."""
+    return settle.summarize(_load_all_transactions(), load_settle_overrides())
+
+
+@app.get("/settle/review")
+def settle_review(_: str = Depends(require_auth)):
+    """Large peer transfers awaiting the user's call on what they are."""
+    return {"pending": settle.needs_review(_load_all_transactions(), load_settle_overrides())}
+
+
+class SettleClassifyPayload(BaseModel):
+    key:  str
+    kind: str   # 'settlement' | 'transfer' | 'income'
+
+
+@app.post("/settle/classify")
+def settle_classify(payload: SettleClassifyPayload, _: str = Depends(require_auth)):
+    if payload.kind not in ("settlement", "transfer", "income"):
+        raise HTTPException(400, "kind must be settlement, transfer, or income")
+    overrides = load_settle_overrides()
+    overrides[payload.key] = payload.kind
+    save_settle_overrides(overrides)
+    return {"ok": True, "key": payload.key, "kind": payload.kind}
+
+
+@app.delete("/settle/classify")
+def settle_unclassify(key: str = Query(...), _: str = Depends(require_auth)):
+    overrides = load_settle_overrides()
+    if overrides.pop(key, None) is None:
+        raise HTTPException(404, "No override set for that transaction")
+    save_settle_overrides(overrides)
+    return {"ok": True}
+
+
+@app.get("/settle/suggest")
+def settle_suggest(key: str = Query(...), _: str = Depends(require_auth)):
+    """
+    Expenses a repayment might belong to. Suggestions only — 73% of repayments
+    have more than one plausible parent, so this never auto-links.
+    """
+    all_txns = _load_all_transactions()
+    target = next((t for k, t in settle.keyed(all_txns) if k == key), None)
+    if target is None:
+        raise HTTPException(404, "Transaction not found")
+    return {"candidates": settle.suggest_matches(all_txns, target)}
 
 
 @app.get("/zelle-aliases")

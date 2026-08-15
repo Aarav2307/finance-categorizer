@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { motion, useReducedMotion } from 'framer-motion'
 import { apiFetch } from '../api'
 import { CATEGORY_COLORS } from '../constants'
+import SettleUpCard from './SettleUpCard'
 import { fmtAmt } from '../format'
 
 // ── Month helpers ─────────────────────────────────────────────────────────────
@@ -549,6 +550,8 @@ function DashboardBody({ data, monthParam, monthLabel, onViewHistory }) {
           </ul>
         </motion.div>
       )}
+
+      <SettleUpCard reduceMotion={reduceMotion} introInitial={introInitial} />
 
       {/* Recent transactions */}
       <motion.div

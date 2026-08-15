@@ -1763,3 +1763,55 @@ select option { background: var(--bg-elevated); color: var(--text-primary); }
     row-gap: 0.4rem;
   }
 }
+
+/* ── Settle Up ────────────────────────────────────────────────────────────────
+   Peer transfers, restated. Two headline figures, then the decisions only the
+   user can make. Same flat, hairline-ruled vocabulary as every other card. */
+.settle-figures {
+  display: grid; grid-template-columns: repeat(2, 1fr);
+  gap: 1rem; margin-bottom: 1.25rem;
+}
+.settle-figure { display: flex; flex-direction: column; gap: 0.15rem; min-width: 0; }
+.settle-figure-label {
+  font-size: 0.72rem; font-weight: 600; letter-spacing: 0.08em;
+  text-transform: uppercase; color: var(--text-muted);
+}
+.settle-figure-value {
+  font-family: var(--font-display);
+  font-size: 1.6rem; font-weight: 600; letter-spacing: -0.02em;
+  color: var(--text-primary); font-variant-numeric: tabular-nums;
+}
+.settle-figure-note { font-size: 0.75rem; color: var(--text-muted); }
+
+.settle-review { border-top: 1px solid var(--border); padding-top: 1rem; }
+.settle-review-head {
+  font-size: 0.82rem; color: var(--text-secondary);
+  margin-bottom: 0.5rem; line-height: 1.5;
+}
+.settle-review-head strong { color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.settle-review-item .dash-recurring-meta { justify-content: space-between; width: 100%; }
+
+.settle-actions { display: flex; gap: 0.4rem; flex-wrap: wrap; }
+.settle-btn {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 0.2rem 0.6rem;
+  font-size: 0.72rem; font-weight: 600; font-family: inherit;
+  color: var(--text-secondary); cursor: pointer;
+  transition: border-color 0.15s, color 0.15s, background 0.15s;
+}
+.settle-btn:hover:not(:disabled) {
+  border-color: var(--accent); color: var(--accent); background: var(--accent-glow);
+}
+.settle-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+.settle-balances { border-top: 1px solid var(--border); padding-top: 1rem; margin-top: 1rem; }
+.settle-sub {
+  font-size: 0.72rem; font-weight: 600; letter-spacing: 0.08em;
+  text-transform: uppercase; color: var(--text-muted); margin-bottom: 0.5rem;
+}
+
+@media (max-width: 640px) {
+  .settle-figures { grid-template-columns: 1fr; }
+}

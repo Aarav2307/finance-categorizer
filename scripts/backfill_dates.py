@@ -82,6 +82,34 @@ def reparse(path: Path) -> list[dict]:
     return parse_pdf(content)
 
 
+_FALLBACK_DATE_RE = re.compile(r'^\d{4}-\d{2}-01$')
+
+
+def needs_backfill(txns: list[dict]) -> list[dict]:
+    """
+    Rows whose dates are missing *or fabricated*.
+
+    Two failure modes, and the second is the nastier one. Uploads ingested
+    before date extraction have date: null. But the read-time fallback that
+    stamped YYYY-MM-01 from the upload label was persisted whenever a PATCH
+    wrote the file back — so those rows now carry a date that looks real and
+    is not. UWCU Apr 2026 has 93 rows all dated 2026-04-01, which is why seven
+    distinct transfers appeared to be one transaction repeated seven times.
+
+    Signature: every row in the file shares one identical YYYY-MM-01 date.
+    A real statement never has all its activity on the 1st.
+    """
+    if not txns:
+        return []
+    missing = [t for t in txns if not t.get('date')]
+    if missing:
+        return missing
+    dates = {str(t.get('date')) for t in txns}
+    if len(dates) == 1 and _FALLBACK_DATE_RE.match(next(iter(dates))):
+        return list(txns)
+    return []
+
+
 def rows_align(stored: list[dict], fresh: list[dict]) -> tuple[bool, str]:
     """Positional backfill is only safe if both sides describe the same rows."""
     if len(stored) != len(fresh):
@@ -106,7 +134,7 @@ def main() -> int:
     for path in files:
         data = json.load(open(path))
         txns = data.get('transactions', [])
-        dateless = [t for t in txns if not t.get('date')]
+        dateless = needs_backfill(txns)
         if not dateless:
             continue
 
@@ -127,8 +155,10 @@ def main() -> int:
             skipped.append((label, why))
             continue
 
+        # Overwrite unconditionally: a fabricated YYYY-MM-01 must be replaced,
+        # not preserved. rows_align has already proven these are the same rows.
         for stored_txn, fresh_txn in zip(txns, fresh):
-            if not stored_txn.get('date') and fresh_txn.get('date'):
+            if fresh_txn.get('date'):
                 stored_txn['date'] = fresh_txn['date']
 
         planned.append((path, data, len(dateless)))
