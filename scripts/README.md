@@ -42,3 +42,24 @@ This catches what a static palette check can't — a token used somewhere its
 author didn't intend, or an element whose effective background differs from
 the nominal one. Both classes of bug shipped during the redesign and were only
 found this way; see DESIGN.md's *Contrast Rule*.
+
+## `backfill_dates.py`
+
+One-off migration. Restores real transaction dates in `history/` by re-parsing
+the source statements in `Statements/`.
+
+Eight uploads were ingested before the parser extracted dates — 390 of 749
+transactions (52%) had `date: null`, and the app papered over it by stamping
+every row in such a file with `YYYY-MM-01` from its label. That was worse than
+missing: it made seven genuinely distinct transfers look like one transaction
+repeated seven times, and it defeated duplicate detection entirely.
+
+```bash
+python scripts/backfill_dates.py            # dry run
+python scripts/backfill_dates.py --apply    # backup, then write
+```
+
+`history/` is not tracked by git, so `--apply` takes a timestamped backup
+first. A file is only rewritten when the re-parse matches the stored upload
+exactly — same count, same (amount, description) at every position. Anything
+less is skipped and reported rather than guessed at.

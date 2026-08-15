@@ -11,6 +11,8 @@ Statements/
 
 # Processed transaction history
 history/
+# Timestamped backups taken by scripts/backfill_dates.py --apply
+history_backup_*/
 
 # Debug scripts
 debug_*.py

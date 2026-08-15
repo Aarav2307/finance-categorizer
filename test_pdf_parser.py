@@ -193,3 +193,49 @@ assert chase_results[0]['amount'] == -12.97
 assert chase_results[4]['amount'] == 9570.00
 assert chase_results[10]['amount'] == -13.87
 print("  All checks passed!")
+
+
+# ── Statement-year inference ──────────────────────────────────────────────────
+# Statements print bare MM/DD. Without the statement's own year every date is
+# ambiguous, which is why dateless rows used to be stamped YYYY-MM-01 from the
+# upload label — making seven distinct transfers look like one repeated seven
+# times, and defeating duplicate detection.
+
+from main import _extract_statement_end, _stamp_year
+
+
+def test_uwcu_numeric_statement_date():
+    text = "AARAV P AGARWAL Page: 1 Statement Date: 03/31/26"
+    assert _extract_statement_end(text) == (2026, 3)
+
+
+def test_chase_period_uses_end_of_range():
+    text = "September 26, 2025throughOctober 27, 2025"
+    assert _extract_statement_end(text) == (2025, 10)
+
+
+def test_wells_fargo_worded_statement_date():
+    text = "Statement Date: May 3, 2002"
+    assert _extract_statement_end(text) == (2002, 5)
+
+
+def test_no_statement_date_returns_none():
+    assert _extract_statement_end("no date anywhere here") is None
+
+
+def test_stamp_year_same_month():
+    assert _stamp_year("03/15", (2026, 3)) == "03/15/2026"
+
+
+def test_stamp_year_rolls_back_across_new_year():
+    """A 12/28 line on a January statement is last December."""
+    assert _stamp_year("12/28", (2026, 1)) == "12/28/2025"
+
+
+def test_stamp_year_earlier_month_same_year():
+    """Chase statements span a boundary: 09/26 on an October statement."""
+    assert _stamp_year("09/26", (2025, 10)) == "09/26/2025"
+
+
+def test_stamp_year_noop_without_statement_date():
+    assert _stamp_year("03/15", None) == "03/15"

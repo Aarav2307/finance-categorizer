@@ -1,6 +1,7 @@
 import hashlib, io, csv, json, re
 from datetime import datetime, timedelta, timezone, date as date_type
 from pathlib import Path
+from typing import Optional
 import pdfplumber
 from recurring import detect_recurring, normalize_merchant
 
@@ -17,6 +18,7 @@ from categorize import (
     ALLOWED, CACHE_PATH, CONFIDENCE_THRESHOLD,
 )
 from clean import clean_description
+import dedup
 
 # ── Auth config ───────────────────────────────────────────────────────────────
 SECRET_KEY = "change-this-secret-in-production"
@@ -268,13 +270,82 @@ _TXN_LINE_RE = re.compile(
 # Distinguished from main lines because date is MM/DD/YY (8 chars) not MM/DD (5 chars).
 _UWCU_CONT_RE = re.compile(r'^(\d{2}/\d{2}/\d{2})\s+(.+?)\s*$')
 
+_WF_MONTH_MAP: dict[str, int] = {
+    'january': 1, 'february': 2, 'march': 3, 'april': 4, 'may': 5, 'june': 6,
+    'july': 7, 'august': 8, 'september': 9, 'october': 10, 'november': 11, 'december': 12,
+}
+
+_MONTH_NAMES = '|'.join(_WF_MONTH_MAP)
+
+# UWCU:  "... Page: 1 Statement Date: 03/31/26"
+_STMT_DATE_NUMERIC_RE = re.compile(
+    r'Statement\s+Date:\s*(\d{1,2})/(\d{1,2})/(\d{2,4})', re.IGNORECASE
+)
+# Chase:  "September 26, 2025throughOctober 27, 2025"  (no spaces around "through")
+_STMT_PERIOD_RE = re.compile(
+    rf'({_MONTH_NAMES})\s+\d{{1,2}},?\s*(\d{{4}})\s*through\s*({_MONTH_NAMES})\s+\d{{1,2}},?\s*(\d{{4}})',
+    re.IGNORECASE,
+)
+# Wells Fargo / generic:  "Statement Date: May 3, 2002"
+_STMT_DATE_WORDS_RE = re.compile(
+    rf'Statement\s+Date:\s*({_MONTH_NAMES})\s+\d{{1,2}},?\s*(\d{{4}})', re.IGNORECASE
+)
+
+
+def _extract_statement_end(text: str) -> Optional[tuple[int, int]]:
+    """
+    Return (year, month) of the statement's closing date, or None.
+
+    Statements print transactions as bare MM/DD. Without the statement's own
+    year, every date is ambiguous, which is why dateless rows previously fell
+    back to stamping YYYY-MM-01 from the upload label. Reading the year off
+    the statement itself makes the parsed dates real.
+    """
+    m = _STMT_DATE_NUMERIC_RE.search(text)
+    if m:
+        yr = int(m.group(3))
+        if yr < 100:
+            yr += 2000
+        return yr, int(m.group(1))
+
+    m = _STMT_PERIOD_RE.search(text)
+    if m:  # use the END of the period
+        return int(m.group(4)), _WF_MONTH_MAP[m.group(3).lower()]
+
+    m = _STMT_DATE_WORDS_RE.search(text)
+    if m:
+        return int(m.group(2)), _WF_MONTH_MAP[m.group(1).lower()]
+
+    return None
+
+
+def _stamp_year(md: str, stmt_end: Optional[tuple[int, int]]) -> str:
+    """
+    Turn a bare 'MM/DD' into 'MM/DD/YYYY' using the statement's closing month.
+    A transaction month later than the closing month belongs to the previous
+    year — a 12/28 line on a January statement is last December.
+    Returns the input unchanged when the statement year is unknown.
+    """
+    if not stmt_end:
+        return md
+    stmt_year, stmt_month = stmt_end
+    try:
+        mo = int(md.split('/')[0])
+    except (ValueError, IndexError):
+        return md
+    year = stmt_year - 1 if mo > stmt_month else stmt_year
+    return f"{md}/{year}"
+
+
 def _parse_text_statement(text: str) -> list[dict]:
     """
     Parse text-based bank statements (UWCU and Chase text-extracted lines).
     Both formats share: [whitespace] MM/DD  DESCRIPTION  AMOUNT  BALANCE
     UWCU uses trailing '-' for debits; Chase uses leading '-'.
     UWCU also has continuation lines (MM/DD/YY MERCHANT) that replace the description.
+    Dates are emitted as MM/DD/YYYY whenever the statement declares its own date.
     """
+    stmt_end = _extract_statement_end(text)
     txns = []
     lines = text.splitlines()
     pending = None
@@ -305,7 +376,7 @@ def _parse_text_statement(text: str) -> list[dict]:
         if not desc or 'balance' in desc.lower() or amount is None:
             continue
 
-        pending = {"description": desc, "amount": amount, "date": m.group(1)}
+        pending = {"description": desc, "amount": amount, "date": _stamp_year(m.group(1), stmt_end)}
 
     if pending is not None:
         txns.append(pending)
@@ -313,12 +384,6 @@ def _parse_text_statement(text: str) -> list[dict]:
     return txns
 
 # ── Wells Fargo statement parser ──────────────────────────────────────────────
-
-_WF_MONTH_MAP: dict[str, int] = {
-    'january': 1, 'february': 2, 'march': 3, 'april': 4, 'may': 5, 'june': 6,
-    'july': 7, 'august': 8, 'september': 9, 'october': 10, 'november': 11, 'december': 12,
-}
-
 
 def _is_wells_fargo(text: str) -> bool:
     return bool(re.search(r'WELLS\s+FARGO', text, re.IGNORECASE))
@@ -620,13 +685,17 @@ def enrich_with_recurring(transactions: list, ref: date_type) -> tuple[list, lis
 
 # ── History helpers ───────────────────────────────────────────────────────────
 
-def save_to_history(label: str, transactions: list, summary: list) -> str:
+def save_to_history(label: str, transactions: list, summary: list,
+                    source_hash: str = "") -> str:
     HISTORY_DIR.mkdir(exist_ok=True)
     upload_id = datetime.now().strftime("%Y%m%d%H%M%S")
     entry = {
         "id": upload_id,
         "label": label,
         "uploaded_at": datetime.now().isoformat(),
+        # Hash of the uploaded file, so re-uploading the identical statement is
+        # caught outright instead of silently doubling every one of its rows.
+        "source_hash": source_hash,
         "transactions": transactions,
         "summary": summary,
     }
@@ -667,6 +736,20 @@ async def categorize_upload(
 ):
     content = await file.read()
     ext = (file.filename or '').lower().split('.')[-1]
+
+    # Same bytes already ingested? Every row would be counted twice.
+    incoming_hash = dedup.file_hash(content)
+    for path in HISTORY_DIR.glob("*.json"):
+        try:
+            prior = json.load(open(path))
+        except (json.JSONDecodeError, OSError):
+            continue
+        if prior.get("source_hash") and prior["source_hash"] == incoming_hash:
+            raise HTTPException(
+                409,
+                f"This exact file was already uploaded as \"{prior.get('label', 'a previous upload')}\". "
+                f"Uploading it again would double-count every transaction in it.",
+            )
 
     if ext == 'pdf':
         try:
@@ -742,9 +825,23 @@ async def categorize_upload(
     ]
 
     transactions, recurring = enrich_with_recurring(transactions, date_type.today())
-    upload_id = save_to_history(label, transactions, summary)
+
+    # Rows that already exist in history — typically statement periods that
+    # overlap at a month boundary. Reported, never dropped: the user decides
+    # whether it is a real repeat charge or a genuine duplicate.
+    duplicates = dedup.find_duplicates(
+        transactions, dedup.build_index(_load_all_transactions())
+    )
+
+    upload_id = save_to_history(label, transactions, summary, incoming_hash)
     _add_display_names(transactions)
-    return {"upload_id": upload_id, "transactions": transactions, "summary": summary, "recurring": recurring}
+    return {
+        "upload_id":   upload_id,
+        "transactions": transactions,
+        "summary":     summary,
+        "recurring":   recurring,
+        "duplicates":  duplicates,
+    }
 
 
 class ReviewPayload(BaseModel):
