@@ -10,7 +10,7 @@ A single person (the developer/owner) using their own personal finance tool for 
 
 ## Product Purpose
 
-Finance Categorizer ingests bank statements (CSV/PDF from UWCU, Amex, Chase, Wells Fargo), categorizes transactions through a cache → regex → local-LLM pipeline, detects recurring charges and billing cycles, and visualizes spending across multiple accounts — entirely on-device, with no data leaving the machine. Success looks like: categorization the user trusts (and can correct, with the correction sticking), a monthly review that surfaces what changed and what's recurring without digging, and charts that make multi-account spending legible at a glance.
+Finance Categorizer ingests bank statements (CSV/PDF from UWCU, Amex, Chase, Wells Fargo), categorizes transactions through a cache → regex → local-LLM pipeline, detects recurring charges and billing cycles, and visualizes spending across multiple accounts — on-device by default, with no data leaving the machine unless the user explicitly opts into a cloud model (`LLM_PROVIDER=anthropic`). Success looks like: categorization the user trusts (and can correct, with the correction sticking), a monthly review that surfaces what changed and what's recurring without digging, and charts that make multi-account spending legible at a glance.
 
 ## Brand Personality
 
@@ -25,7 +25,7 @@ Generic SaaS dashboard clichés: stock gradient hero cards, cookie-cutter stat t
 - **Numbers are the interface.** Every layout decision should make the data more legible, not more decorative — typography and spacing carry the hierarchy, not chrome.
 - **Correction is a first-class workflow.** Categorization will be wrong sometimes; fixing it (and trusting the fix sticks) is as important a flow as viewing data, and should feel just as considered.
 - **Calm density over sparse minimalism.** A monthly deep-review session means scanning a lot of transactions and trends in one sitting — favor information density that stays scannable over whitespace for its own sake.
-- **Local-first, quietly.** The product's defining trait (nothing leaves the device) should be reflected in a confident, unhurried tone — not over-explained, just present where it matters (auth, upload, settings).
+- **Local-first, quietly.** The product's defining trait (by default, nothing leaves the device) should be reflected in a confident, unhurried tone — not over-explained, just present where it matters (auth, upload, settings). The corollary is that this claim must stay *true*: if a future change routes transaction data off-device, the default flips to opt-in and the docs say so plainly. A privacy promise a user can't verify is worse than no promise.
 - **Restraint as craft.** Calm and precise means resisting the urge to add visual flourish that doesn't serve comprehension; polish shows up in alignment, contrast, and motion timing, not ornament.
 
 ## Accessibility & Inclusion

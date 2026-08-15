@@ -12,7 +12,39 @@ console = Console()
 
 CACHE_PATH = Path(__file__).with_name("cache.json")
 CONFIDENCE_THRESHOLD = 0.7
-MODEL = "claude-haiku-4-5"
+
+# ── Where tier-3 categorization runs ──────────────────────────────────────────
+# This product's stated promise is that transaction data stays on the machine.
+# For a long time the code did not honour it: the README advertised a local
+# llama3.2 via Ollama while categorize() sent every uncached description and
+# amount to the Anthropic API, and `ollama` sat unused in requirements.txt.
+#
+# Local is now the default and the advertised path. Anthropic remains available
+# but must be turned on deliberately, because choosing it means transaction
+# descriptions leave the device.
+#
+#   LLM_PROVIDER=local      (default) llama3.2 via Ollama, on this machine
+#   LLM_PROVIDER=anthropic  Claude — sends descriptions + amounts off-device
+#   LLM_PROVIDER=none       skip tier 3 entirely; unmatched rows need review
+LLM_PROVIDER    = os.environ.get("LLM_PROVIDER", "local").strip().lower()
+OLLAMA_MODEL    = os.environ.get("OLLAMA_MODEL", "llama3.2")
+OLLAMA_HOST     = os.environ.get("OLLAMA_HOST", "http://localhost:11434")
+ANTHROPIC_MODEL = os.environ.get("ANTHROPIC_MODEL", "claude-haiku-4-5")
+
+# Kept for backwards compatibility with anything importing MODEL.
+MODEL = ANTHROPIC_MODEL
+
+# Small local models degrade on long batches, and one oversized request used to
+# blow the token budget and raise an uncaught JSONDecodeError mid-upload.
+LLM_BATCH_SIZE = 25
+
+# A 3B local model reports confidence 1.0 on everything, including the ones it
+# gets wrong (it files Blue Bottle Coffee under Groceries, at "certainty").
+# That self-report carries no information, so it is replaced with a fixed value
+# below CONFIDENCE_THRESHOLD: every local guess lands in the review queue and
+# gets confirmed once, after which the cache answers for good. Better to ask
+# than to assert — the whole product rests on numbers the user can trust.
+LOCAL_MAX_CONFIDENCE = 0.6
 
 # ── Normalization ─────────────────────────────────────────────────────────────
 # Strip everything that makes the same merchant look different across statements
@@ -592,27 +624,117 @@ Each element: {"id": <int>, "category": "<category>", "confidence": <float 0.0-1
 High confidence (0.9+) when you clearly recognize the merchant. Low confidence (0.5-0.7) when genuinely ambiguous."""
 
 
-# ── Claude LLM call ───────────────────────────────────────────────────────────
+# ── Tier 3: LLM categorization ────────────────────────────────────────────────
 
-def categorize(txns: list[dict]) -> list[dict]:
-    """Call Claude to categorize a batch of transactions the rules didn't match."""
-    client = anthropic.Anthropic(api_key=os.environ.get("ANTHROPIC_API_KEY"))
+def _payload(txns: list[dict]) -> str:
+    return json.dumps([{"id": t["id"], "desc": t["desc"], "amount": t["amount"]} for t in txns])
 
-    user_content = json.dumps([{"id": t["id"], "desc": t["desc"], "amount": t["amount"]} for t in txns])
 
-    msg = client.messages.create(
-        model=MODEL,
-        max_tokens=2048,
-        system=SYSTEM_PROMPT,
-        messages=[{"role": "user", "content": user_content}],
-    )
+def _parse_results(raw: str) -> list[dict]:
+    """
+    Pull the results array out of a model response.
 
-    raw = msg.content[0].text.strip()
-    # Strip markdown code fences if present
+    Tolerant on purpose: a small local model will wrap JSON in prose or code
+    fences, and returning a bare list instead of {"results": [...]} is common.
+    A malformed reply must not take the whole upload down with it.
+    """
+    raw = raw.strip()
     raw = re.sub(r'^```(?:json)?\s*', '', raw)
     raw = re.sub(r'\s*```$', '', raw)
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError:
+        # Last resort: find the outermost JSON object or array in the text.
+        m = re.search(r'(\{.*\}|\[.*\])', raw, re.DOTALL)
+        if not m:
+            raise
+        data = json.loads(m.group(1))
+    if isinstance(data, dict):
+        data = data.get("results", [])
+    return data if isinstance(data, list) else []
 
-    return json.loads(raw)["results"]
+
+def _categorize_ollama(txns: list[dict]) -> list[dict]:
+    """Categorize on this machine. Nothing leaves the device."""
+    import ollama
+
+    client = ollama.Client(host=OLLAMA_HOST)
+    resp = client.chat(
+        model=OLLAMA_MODEL,
+        messages=[
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "user", "content": _payload(txns)},
+        ],
+        # Ask for JSON explicitly — a 3B model is markedly more reliable with
+        # this set than when asked politely in the prompt alone.
+        format="json",
+        options={"temperature": 0},
+    )
+    results = _parse_results(resp["message"]["content"])
+    for r in results:
+        if isinstance(r, dict):
+            try:
+                reported = float(r.get("confidence", 0))
+            except (TypeError, ValueError):
+                reported = 0.0
+            r["confidence"] = min(reported, LOCAL_MAX_CONFIDENCE)
+    return results
+
+
+def _categorize_anthropic(txns: list[dict]) -> list[dict]:
+    """Categorize via Claude. NOTE: sends descriptions and amounts off-device."""
+    key = os.environ.get("ANTHROPIC_API_KEY")
+    if not key:
+        raise RuntimeError(
+            "LLM_PROVIDER=anthropic but ANTHROPIC_API_KEY is not set."
+        )
+    client = anthropic.Anthropic(api_key=key)
+    msg = client.messages.create(
+        model=ANTHROPIC_MODEL,
+        max_tokens=2048,
+        system=SYSTEM_PROMPT,
+        messages=[{"role": "user", "content": _payload(txns)}],
+    )
+    return _parse_results(msg.content[0].text)
+
+
+def _unreviewed(txns: list[dict]) -> list[dict]:
+    """
+    Fallback when tier 3 can't run: mark the batch 'Other' at low confidence so
+    it lands in the review queue. An uncategorized transaction is a nuisance;
+    a failed upload loses the whole statement.
+    """
+    return [{"id": t["id"], "category": "Other", "confidence": 0.0} for t in txns]
+
+
+def categorize(txns: list[dict]) -> list[dict]:
+    """
+    Categorize transactions the cache and rules didn't match.
+
+    Runs locally by default (see LLM_PROVIDER). Batched, and degrades to
+    low-confidence 'Other' rather than raising — a model being unreachable
+    should never cost the user their upload.
+    """
+    if not txns:
+        return []
+    if LLM_PROVIDER == "none":
+        return _unreviewed(txns)
+
+    backend = _categorize_anthropic if LLM_PROVIDER == "anthropic" else _categorize_ollama
+
+    results: list[dict] = []
+    for i in range(0, len(txns), LLM_BATCH_SIZE):
+        chunk = txns[i:i + LLM_BATCH_SIZE]
+        try:
+            results.extend(backend(chunk))
+        except Exception as e:  # noqa: BLE001 — one bad batch must not sink the upload
+            console.print(f"[yellow]Categorization unavailable for {len(chunk)} transaction(s): {e}[/yellow]")
+            results.extend(_unreviewed(chunk))
+
+    # Guarantee one result per input, whatever the model returned.
+    seen = {r.get("id") for r in results if isinstance(r, dict)}
+    results.extend(_unreviewed([t for t in txns if t["id"] not in seen]))
+    return results
 
 
 # ── Cache helpers ─────────────────────────────────────────────────────────────
