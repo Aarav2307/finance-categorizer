@@ -95,6 +95,11 @@ def _split_amount_tiers(entries: list[dict], threshold: float = 0.25) -> list[li
     Split entries into amount clusters. Entries are sorted by absolute amount;
     a new cluster starts when the next entry differs from the current cluster's
     median by more than `threshold` (25%). Returns a list of entry-groups.
+
+    NOTE: this sorts by amount, so it deliberately discards chronology. It
+    answers "how many distinct price points does this merchant have?", not
+    "did the price change?" — see _merge_sequential_tiers, which puts the
+    time axis back.
     """
     if not entries:
         return []
@@ -115,6 +120,52 @@ def _split_amount_tiers(entries: list[dict], threshold: float = 0.25) -> list[li
             current = [entry]
     tiers.append(current)
     return tiers
+
+
+def _merge_sequential_tiers(tiers: list[list[dict]]) -> list[dict]:
+    """
+    Decide, for each pair of price tiers, whether they are two concurrent
+    products or one product whose price changed.
+
+    The discriminator is temporal overlap:
+
+      * Apple charges $2.99 and $39.70 in the *same* months  → two SKUs,
+        keep them as separate patterns (this is why tiering exists at all).
+      * Spotify charges $9.99 through March and $12.99 from April → the
+        tiers are strictly sequential → one subscription, one price rise.
+
+    Returns one dict per resulting pattern:
+        {'entries': [...all entries...], 'segments': [[...], [...]]}
+    where `segments` is in chronological order, one per price point.
+    """
+    if not tiers:
+        return []
+
+    ordered = sorted(tiers, key=lambda t: min(e['date'] for e in t))
+    groups: list[list[list[dict]]] = []
+    current: list[list[dict]] = [ordered[0]]
+
+    for tier in ordered[1:]:
+        prev       = current[-1]
+        prev_last  = max(e['date'] for e in prev)
+        this_first = min(e['date'] for e in tier)
+        # A price epoch needs at least two charges to be credible. A lone
+        # charge at a different amount (an annual add-on, a one-off fee) that
+        # happens to precede the series is not a price the user was ever on.
+        if this_first > prev_last and len(prev) >= 2:
+            # Strictly after an established price ended — same product, new price.
+            current.append(tier)
+        else:
+            # Overlapping in time, or the earlier tier was a one-off — a
+            # genuinely different charge from this merchant.
+            groups.append(current)
+            current = [tier]
+    groups.append(current)
+
+    return [
+        {'entries': [e for seg in group for e in seg], 'segments': group}
+        for group in groups
+    ]
 
 
 # ── Category exclusions ───────────────────────────────────────────────────────
@@ -165,23 +216,77 @@ _FREQ_RANGES = {
     'annual':  (350, 380),
 }
 
+# Used to annualise a price change: a $3/mo rise is $36/yr, which is the
+# number that actually persuades someone to cancel.
+_PERIODS_PER_YEAR = {'weekly': 52, 'monthly': 12, 'annual': 1}
+
 # Minimum occurrences to qualify for the "frequent" (irregular) tier
 _FREQUENT_MIN = 5
+
+# Minimum occurrences for a regular (weekly/monthly) pattern. Two charges in
+# the 20–40 day window is not evidence of a subscription — two dentist visits
+# a month apart would qualify. Annual is exempt: two charges ~365 days apart
+# is already a strong signal, and demanding 3 would need 3 years of history.
+_MIN_OCCURRENCES = 3
+_ANNUAL_MIN_OCCURRENCES = 2
+
+# A gap "conforms" when it sits within this fraction of the median gap, and a
+# pattern needs this share of conforming gaps to count as a rhythm. Guards
+# against a mean that lands in-range only because wild intervals average out,
+# without discarding a subscription that skipped a period.
+_INTERVAL_TOLERANCE = 0.45
+_INTERVAL_MAJORITY  = 0.6
+
+# A pattern is "lapsed" once this many median gaps have passed with no charge.
+# Fixed-cadence patterns get a tight bar; irregular ("frequent") merchants get
+# a looser one, since they never promised a rhythm in the first place.
+_LAPSE_FACTOR          = 1.5
+_FREQUENT_LAPSE_FACTOR = 4.0
 
 
 def _classify_frequency(intervals: list[int]) -> Optional[str]:
     """
-    Classify intervals using their mean rather than checking each pair
-    individually. This handles cases where billing days shift month-to-month:
-    e.g. intervals [33, 29] → mean 31 → monthly.
+    Classify on the *median* gap rather than each pair individually, which
+    absorbs month-to-month billing-day drift: [33, 29] → 31 → monthly.
+
+    Median, not mean: one skipped period drags a mean out of range and
+    discards the pattern entirely. A subscription billed monthly that paused
+    once has gaps [30, 31, 95, 28] — mean 46 (nothing), median 30.5 (monthly).
+    This also matches the statistic used to project next_expected.
     """
     if not intervals:
         return None
-    avg = sum(intervals) / len(intervals)
+    typical = statistics.median(intervals)
     for freq, (lo, hi) in _FREQ_RANGES.items():
-        if lo <= avg <= hi:
+        if lo <= typical <= hi:
             return freq
     return None
+
+
+def _intervals_consistent(intervals: list[int]) -> bool:
+    """
+    True when a clear majority of gaps sit within _INTERVAL_TOLERANCE of the
+    median gap.
+
+    Deliberately majority-based rather than all-or-nothing: real subscriptions
+    skip periods. Hulu here ran monthly, paused three months, then resumed —
+    gaps [30, 31, 95, 28]. Requiring *every* gap to conform would discard a
+    genuine monthly subscription over one break, and this engine's failure
+    mode is finding too few patterns, not too many. One outlier in four is
+    tolerated; genuine chaos still fails.
+    """
+    if len(intervals) < 2:
+        return True
+    med = statistics.median(intervals)
+    if med <= 0:
+        return False
+    conforming = sum(1 for i in intervals if abs(i - med) / med <= _INTERVAL_TOLERANCE)
+    return conforming / len(intervals) >= _INTERVAL_MAJORITY
+
+
+def _meets_occurrence_floor(count: int, freq: str) -> bool:
+    minimum = _ANNUAL_MIN_OCCURRENCES if freq == 'annual' else _MIN_OCCURRENCES
+    return count >= minimum
 
 
 def _classify_tier(amounts: list[float]) -> str:
@@ -208,11 +313,21 @@ def detect_recurring(
     Transactions that lack a parseable date are skipped.
 
     Two detection tiers:
-      1. Regular: weekly / monthly / annual — requires ≥2 occurrences with a
-         consistent average interval.
+      1. Regular: weekly / monthly / annual — requires a consistent interval
+         plus ≥3 occurrences (≥2 for annual).
       2. Frequent: ≥5 occurrences with no consistent interval. These are
          irregular high-frequency purchases (vending, coffee, parking) and are
          NOT included in fixed monthly spend totals.
+
+    Each pattern additionally reports:
+      status          'active' | 'lapsed' — lapsed means no charge for more
+                      than 1.5 billing gaps, i.e. probably cancelled or a
+                      failed payment. Lapsed patterns carry next_expected=None
+                      so they can never surface as an upcoming charge.
+      days_since_last days since the most recent charge.
+      price_history   one entry per price point, chronological.
+      price_change    the most recent price move (from/to/changed_on/pct/
+                      annual_delta), or None if the price has never changed.
     """
     if reference_date is None:
         reference_date = date.today()
@@ -244,14 +359,11 @@ def detect_recurring(
         # merchant with two distinct price points (e.g. APPLE.COM $2.99 and
         # $39.70) produces separate recurring patterns instead of one with a
         # meaningless blended median.
-        tiers = _split_amount_tiers(entries)
+        tiers = _merge_sequential_tiers(_split_amount_tiers(entries))
         qualified: list[dict] = []
 
-        for tier_entries in tiers:
-            if len(tier_entries) < 2:
-                continue
-
-            tier_entries_sorted = sorted(tier_entries, key=lambda e: e['date'])
+        for tier in tiers:
+            tier_entries_sorted = sorted(tier['entries'], key=lambda e: e['date'])
             dates   = [e['date']   for e in tier_entries_sorted]
             amounts = [e['amount'] for e in tier_entries_sorted]
 
@@ -259,17 +371,55 @@ def detect_recurring(
             freq = _classify_frequency(intervals)
             if freq is None:
                 continue
+            if not _meets_occurrence_floor(len(tier_entries_sorted), freq):
+                continue
+            if not _intervals_consistent(intervals):
+                continue
 
-            tier_type      = _classify_tier(amounts)
-            typical_amount = round(statistics.median(amounts), 2)
-            last_seen      = max(dates)
-            median_gap     = int(statistics.median(intervals))
-            next_expected  = last_seen + timedelta(days=median_gap)
-            # If the projected date is already past (e.g. a subscription whose
-            # description changed and newer charges weren't grouped here), keep
-            # advancing by the same gap until we land on a future date.
-            while next_expected < reference_date:
-                next_expected += timedelta(days=median_gap)
+            # Price history: one entry per price point, chronological. A single
+            # segment means the price never moved.
+            segments = sorted(tier['segments'], key=lambda s: min(e['date'] for e in s))
+            price_history = [
+                {
+                    'amount':      round(statistics.median(e['amount'] for e in seg), 2),
+                    'first_seen':  min(e['date'] for e in seg).isoformat(),
+                    'last_seen':   max(e['date'] for e in seg).isoformat(),
+                    'occurrences': len(seg),
+                }
+                for seg in segments
+            ]
+
+            # The *current* price is what matters for forecasting — a blended
+            # median across a price rise is a number that was never charged.
+            current_amounts = [e['amount'] for e in segments[-1]]
+            typical_amount  = round(statistics.median(current_amounts), 2)
+            tier_type       = _classify_tier(current_amounts)
+
+            price_change = None
+            if len(price_history) > 1:
+                prev, curr = price_history[-2], price_history[-1]
+                if prev['amount'] != 0:
+                    price_change = {
+                        'from':         prev['amount'],
+                        'to':           curr['amount'],
+                        'changed_on':   curr['first_seen'],
+                        'pct':          round(
+                            (abs(curr['amount']) - abs(prev['amount'])) / abs(prev['amount']) * 100, 1
+                        ),
+                        'annual_delta': round(
+                            (abs(curr['amount']) - abs(prev['amount'])) * _PERIODS_PER_YEAR.get(freq, 1), 2
+                        ),
+                    }
+
+            last_seen  = max(dates)
+            median_gap = int(statistics.median(intervals))
+
+            # Honest single-step projection. Never rolled forward to
+            # manufacture a future date — that is what made cancelled
+            # subscriptions masquerade as upcoming charges.
+            next_expected   = last_seen + timedelta(days=median_gap)
+            days_since_last = (reference_date - last_seen).days
+            is_lapsed       = days_since_last > median_gap * _LAPSE_FACTOR
 
             desc_counts: dict[str, int] = defaultdict(int)
             for e in tier_entries_sorted:
@@ -277,14 +427,19 @@ def detect_recurring(
             display_name = max(desc_counts, key=desc_counts.__getitem__)
 
             qualified.append({
-                'merchant_key':   merchant_key,
-                'display_name':   display_name,
-                'type':           tier_type,
-                'frequency':      freq,
-                'typical_amount': typical_amount,
-                'occurrences':    len(tier_entries_sorted),
-                'last_seen':      last_seen.isoformat(),
-                'next_expected':  next_expected.isoformat(),
+                'merchant_key':    merchant_key,
+                'display_name':    display_name,
+                'type':            tier_type,
+                'frequency':       freq,
+                'typical_amount':  typical_amount,
+                'occurrences':     len(tier_entries_sorted),
+                'last_seen':       last_seen.isoformat(),
+                # None for a lapsed pattern: we are not expecting another charge.
+                'next_expected':   None if is_lapsed else next_expected.isoformat(),
+                'status':          'lapsed' if is_lapsed else 'active',
+                'days_since_last': days_since_last,
+                'price_history':   price_history,
+                'price_change':    price_change,
             })
 
         if not qualified:
@@ -317,15 +472,31 @@ def detect_recurring(
             desc_counts[e['description']] += 1
         display_name = max(desc_counts, key=desc_counts.__getitem__)
 
+        last_seen       = max(e['date'] for e in entries)
+        days_since_last = (reference_date - last_seen).days
+
+        # Irregular merchants lapse too — "you stopped going here" is worth
+        # knowing. The bar is deliberately looser than for a fixed-cadence
+        # subscription, since these have no promised rhythm to miss.
+        dates_sorted = [e['date'] for e in entries]
+        gaps = [(dates_sorted[i + 1] - dates_sorted[i]).days for i in range(len(dates_sorted) - 1)]
+        typical_gap = statistics.median(gaps) if gaps else 0
+        is_lapsed = bool(typical_gap) and days_since_last > typical_gap * _FREQUENT_LAPSE_FACTOR
+
         patterns.append({
-            'merchant_key':   merchant_key,
-            'display_name':   display_name,
-            'type':           'frequent',
-            'frequency':      'frequent',
-            'typical_amount': typical_amount,
-            'occurrences':    len(entries),
-            'last_seen':      max(e['date'] for e in entries).isoformat(),
-            'next_expected':  None,
+            'merchant_key':    merchant_key,
+            'display_name':    display_name,
+            'type':            'frequent',
+            'frequency':       'frequent',
+            'typical_amount':  typical_amount,
+            'occurrences':     len(entries),
+            'last_seen':       last_seen.isoformat(),
+            # Irregular by definition — there is no next date to predict.
+            'next_expected':   None,
+            'status':          'lapsed' if is_lapsed else 'active',
+            'days_since_last': days_since_last,
+            'price_history':   [],
+            'price_change':    None,
         })
 
     # Regular patterns first (most expensive first), then frequent (most common first)

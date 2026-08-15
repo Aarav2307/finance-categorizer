@@ -36,6 +36,10 @@ ZELLE_NAMES_PATH = Path(__file__).parent / "zelle_names.json"
 ACCOUNTS_PATH        = Path(__file__).parent / "accounts.json"
 RECURRING_CACHE_PATH = Path(__file__).parent / "recurring_cache.json"
 RECURRING_CACHE_TTL  = 3600  # seconds
+# Bump when detect_recurring's logic or output shape changes, so cached
+# patterns computed by an older algorithm are discarded rather than served.
+# 2: lapse detection, chronological price-change detection, occurrence floor.
+RECURRING_ALGO_VERSION = 2
 
 app = FastAPI()
 
@@ -1079,10 +1083,19 @@ _MONTH_FULL = [
 ]
 
 def _history_fingerprint() -> str:
-    """MD5 of (name, mtime_ns, size) for every history file — changes on any add/modify."""
+    """
+    MD5 of (name, mtime_ns, size) for every history file — changes on any
+    add/modify — plus the detection-algorithm version.
+
+    The version matters: without it, changing how detect_recurring works does
+    NOT invalidate the cache, so the app keeps serving patterns computed by the
+    old algorithm until the TTL happens to expire. Bump RECURRING_ALGO_VERSION
+    whenever detection logic or the pattern shape changes.
+    """
     files = sorted(HISTORY_DIR.glob("*.json"))
     parts = [(f.name, f.stat().st_mtime_ns, f.stat().st_size) for f in files]
-    return hashlib.md5(json.dumps(parts).encode()).hexdigest()
+    payload = {"algo": RECURRING_ALGO_VERSION, "files": parts}
+    return hashlib.md5(json.dumps(payload).encode()).hexdigest()
 
 def _load_recurring_cache() -> dict | None:
     try:
@@ -1214,6 +1227,36 @@ def get_dashboard(month: str = Query(default=None), _: str = Depends(require_aut
             })
     upcoming.sort(key=lambda x: x["days_until"])
 
+    # Subscriptions that stopped charging — cancelled, or a payment that
+    # silently failed. Either way the user wants to know, and until now these
+    # were being rolled forward and advertised as upcoming charges instead.
+    lapsed = [
+        {
+            "display_name":    clean_description(p["display_name"]),
+            "typical_amount":  p["typical_amount"],
+            "last_seen":       p["last_seen"],
+            "days_since_last": p["days_since_last"],
+            "frequency":       p.get("frequency", ""),
+            "type":            p.get("type", ""),
+        }
+        for p in patterns
+        if p.get("status") == "lapsed"
+    ]
+    lapsed.sort(key=lambda x: -x["days_since_last"])
+
+    # Price moves on anything still active — the "your subscription quietly
+    # went up" signal.
+    price_changes = [
+        {
+            "display_name": clean_description(p["display_name"]),
+            "frequency":    p.get("frequency", ""),
+            **p["price_change"],
+        }
+        for p in patterns
+        if p.get("price_change") and p.get("status") != "lapsed"
+    ]
+    price_changes.sort(key=lambda x: -abs(x.get("annual_delta") or 0))
+
     # 8 most recent transactions across all accounts
     dated = [(t, get_dt(t)) for t in all_txns]
     dated = [(t, d) for t, d in dated if d is not None]
@@ -1246,6 +1289,8 @@ def get_dashboard(month: str = Query(default=None), _: str = Depends(require_aut
         "top_categories":      top_categories,
         "category_count":      len(cat_totals),
         "upcoming_recurring":  upcoming[:5],
+        "lapsed_recurring":    lapsed[:5],
+        "price_changes":       price_changes[:5],
         "recent_transactions": recent,
     }
 

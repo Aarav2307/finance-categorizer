@@ -289,7 +289,10 @@ function TransactionTable({ rows, caption, reduceMotion, baseDelay = 0 }) {
 // ── Populated body ────────────────────────────────────────────────────────────
 
 function DashboardBody({ data, monthParam, monthLabel, onViewHistory }) {
-  const { current_month: cm, top_categories, category_count, upcoming_recurring, recent_transactions } = data
+  const {
+    current_month: cm, top_categories, category_count, upcoming_recurring,
+    lapsed_recurring = [], price_changes = [], recent_transactions,
+  } = data
   const vm = cm.vs_last_month
   const reduceMotion = useReducedMotion()
 
@@ -481,6 +484,71 @@ function DashboardBody({ data, monthParam, monthLabel, onViewHistory }) {
           }
         </motion.div>
       </div>
+
+      {/* Price changes — a subscription that quietly went up */}
+      {price_changes.length > 0 && (
+        <motion.div
+          className="dash-card dash-alert-card"
+          initial={introInitial}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.28, ease: 'easeOut', delay: reduceMotion ? 0 : 0.31 }}
+        >
+          <h3 className="dash-card-title">Price Changes</h3>
+          <ul className="dash-recurring-list">
+            {price_changes.map((p, i) => (
+              <li key={i} className="dash-recurring-item">
+                <div className="dash-recurring-main">
+                  <span className="dash-recurring-name">{p.display_name}</span>
+                  <span className="dash-recurring-amount">
+                    ${fmtAmt(Math.abs(p.from))} → ${fmtAmt(Math.abs(p.to))}
+                  </span>
+                </div>
+                <div className="dash-recurring-meta">
+                  <span className={`dash-delta-badge ${p.pct >= 0 ? 'up' : 'down'}`}>
+                    {p.pct >= 0 ? '+' : ''}{p.pct}%
+                  </span>
+                  <span className="dash-days-until">
+                    {p.annual_delta >= 0 ? '+' : '−'}${fmtAmt(Math.abs(p.annual_delta))}/yr · since {p.changed_on}
+                  </span>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </motion.div>
+      )}
+
+      {/* Lapsed — stopped charging: cancelled, or a failed payment */}
+      {lapsed_recurring.length > 0 && (
+        <motion.div
+          className="dash-card dash-alert-card"
+          initial={introInitial}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.28, ease: 'easeOut', delay: reduceMotion ? 0 : 0.33 }}
+        >
+          <div className="dash-card-header">
+            <div>
+              <h3 className="dash-card-title">Stopped Charging</h3>
+              <p className="dash-card-subtitle">Cancelled, or a payment that failed quietly</p>
+            </div>
+          </div>
+          <ul className="dash-recurring-list">
+            {lapsed_recurring.map((r, i) => (
+              <li key={i} className="dash-recurring-item">
+                <div className="dash-recurring-main">
+                  <span className="dash-recurring-name">{r.display_name}</span>
+                  <span className="dash-recurring-amount">${fmtAmt(Math.abs(r.typical_amount))}</span>
+                </div>
+                <div className="dash-recurring-meta">
+                  <span className="dash-type-badge">{(r.type || '').replace('_', ' ')}</span>
+                  <span className="dash-days-until">
+                    last charged {r.last_seen} · {r.days_since_last} days ago
+                  </span>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </motion.div>
+      )}
 
       {/* Recent transactions */}
       <motion.div

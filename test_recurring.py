@@ -270,3 +270,139 @@ def test_tier_split_occurrence_counts_independent():
     patterns = detect_recurring(txns, reference_date=date(2025, 3, 15))
     assert len(patterns) == 2
     assert all(p["occurrences"] == 3 for p in patterns)
+
+
+# ── Lapse detection ───────────────────────────────────────────────────────────
+# Before this existed, next_expected was rolled forward in a while-loop until it
+# landed in the future, so a cancelled subscription was advertised on the
+# dashboard as an upcoming charge indefinitely. Shipped data had OpenAI last
+# charged 2026-01-08 showing as "due 2026-09-13".
+
+def _monthly(desc, amount, months, day=15, year=2025):
+    return [_t(desc, amount, f"{m:02d}/{day:02d}/{year}") for m in months]
+
+
+def test_lapsed_subscription_is_flagged_and_predicts_nothing():
+    txns = _monthly("NETFLIX.COM", -15.49, [9, 10, 11, 12])
+    txns.append(_t("NETFLIX.COM", -15.49, "01/15/2026"))
+    # Seven months after the last charge
+    patterns = detect_recurring(txns, reference_date=date(2026, 8, 16))
+    assert len(patterns) == 1
+    p = patterns[0]
+    assert p["status"] == "lapsed"
+    assert p["next_expected"] is None, "a lapsed sub must never predict a charge"
+    assert p["days_since_last"] == 213
+
+
+def test_active_subscription_still_predicts_next_charge():
+    txns = _monthly("NETFLIX.COM", -15.49, [4, 5, 6], year=2026)
+    patterns = detect_recurring(txns, reference_date=date(2026, 6, 20))
+    assert len(patterns) == 1
+    p = patterns[0]
+    assert p["status"] == "active"
+    assert p["next_expected"] == "2026-07-15"
+
+
+def test_next_expected_is_never_rolled_into_the_future():
+    """The regression this whole feature exists for."""
+    txns = _monthly("OPENAI CHATGPT", -22.06, [10, 11, 12])
+    txns.append(_t("OPENAI CHATGPT", -22.06, "01/08/2026"))
+    patterns = detect_recurring(txns, reference_date=date(2026, 8, 16))
+    assert patterns[0]["next_expected"] is None
+
+
+# ── Price-change detection ────────────────────────────────────────────────────
+# _split_amount_tiers sorts by amount, discarding chronology, so a price rise
+# used to surface as two concurrent live subscriptions.
+
+def test_price_increase_is_one_subscription_not_two():
+    txns  = _monthly("SPOTIFY USA", -9.99,  [9, 10, 11, 12])
+    txns += _monthly("SPOTIFY USA", -12.99, [1, 2, 3, 4], year=2026)
+    patterns = detect_recurring(txns, reference_date=date(2026, 4, 20))
+
+    assert len(patterns) == 1, "a price rise is one subscription, not two"
+    p = patterns[0]
+    assert p["occurrences"] == 8
+    # typical_amount must be the CURRENT price, not a blend that was never charged
+    assert p["typical_amount"] == -12.99
+
+    change = p["price_change"]
+    assert change["from"] == -9.99
+    assert change["to"] == -12.99
+    assert change["changed_on"] == "2026-01-15"
+    assert change["pct"] == pytest.approx(30.0)
+    assert change["annual_delta"] == pytest.approx(36.0)
+
+
+def test_stable_price_reports_no_change():
+    txns = _monthly("NETFLIX", -15.99, [1, 2, 3], year=2026)
+    p = detect_recurring(txns, reference_date=date(2026, 3, 20))[0]
+    assert p["price_change"] is None
+    assert len(p["price_history"]) == 1
+
+
+def test_concurrent_price_points_stay_separate_products():
+    """Apple charges $2.99 and $39.70 in the same months — two real products,
+    not a price change. Temporal overlap is the discriminator."""
+    txns = []
+    for m in range(3, 9):
+        txns.append(_t("APPLE.COM/BILL", -2.99,  f"{m:02d}/10/2026"))
+        txns.append(_t("APPLE.COM/BILL", -39.70, f"{m:02d}/12/2026"))
+    patterns = detect_recurring(txns, reference_date=date(2026, 8, 16))
+    assert len(patterns) == 2
+    assert all(p["price_change"] is None for p in patterns)
+
+
+def test_one_off_charge_before_a_series_is_not_a_price_change():
+    """A single stray charge preceding a series is a one-off, not a price the
+    user was ever on — a price epoch needs at least two charges."""
+    txns = [_t("APPLE.COM", -39.70, "09/29/2025")]
+    txns += _monthly("APPLE.COM", -2.99, [10, 11, 12], day=10)
+    txns.append(_t("APPLE.COM", -2.99, "01/10/2026"))
+    patterns = detect_recurring(txns, reference_date=date(2026, 1, 10))
+    assert len(patterns) == 1
+    assert patterns[0]["typical_amount"] == pytest.approx(-2.99)
+    assert patterns[0]["price_change"] is None
+
+
+# ── False-positive floor ──────────────────────────────────────────────────────
+
+def test_two_occurrences_is_not_a_monthly_bill():
+    """Two clinic visits 28 days apart used to become a 'monthly fixed bill'."""
+    txns = [
+        _t("MADISON CLINIC", -43.10, "06/01/2026"),
+        _t("MADISON CLINIC", -41.00, "06/29/2026"),
+    ]
+    assert detect_recurring(txns, reference_date=date(2026, 8, 16)) == []
+
+
+def test_three_occurrences_does_qualify():
+    txns = _monthly("COMCAST", -79.99, [4, 5, 6], year=2026)
+    patterns = detect_recurring(txns, reference_date=date(2026, 6, 20))
+    assert len(patterns) == 1
+    assert patterns[0]["frequency"] == "monthly"
+
+
+def test_annual_still_qualifies_on_two_occurrences():
+    """Two charges a year apart is already strong evidence; demanding three
+    would require three years of statements."""
+    txns = [
+        _t("AMAZON PRIME", -139.00, "05/12/2025"),
+        _t("AMAZON PRIME", -139.00, "05/12/2026"),
+    ]
+    patterns = detect_recurring(txns, reference_date=date(2026, 6, 1))
+    assert len(patterns) == 1
+    assert patterns[0]["frequency"] == "annual"
+
+
+def test_subscription_survives_a_skipped_period():
+    """Hulu ran monthly, paused three months, resumed — gaps [30,31,95,28].
+    Requiring every gap to conform would discard a real subscription."""
+    txns = [
+        _t("HULU", -2.19, "09/17/2025"), _t("HULU", -2.19, "10/17/2025"),
+        _t("HULU", -2.19, "11/17/2025"), _t("HULU", -2.19, "02/20/2026"),
+        _t("HULU", -2.19, "03/20/2026"),
+    ]
+    patterns = detect_recurring(txns, reference_date=date(2026, 4, 1))
+    assert len(patterns) == 1
+    assert patterns[0]["frequency"] == "monthly"

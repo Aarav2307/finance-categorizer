@@ -1372,6 +1372,18 @@ select option { background: var(--bg-elevated); color: var(--text-primary); }
 .dash-recurring-item.urgent-red    .dash-recurring-amount { color: var(--red); }
 .dash-recurring-item.urgent-yellow .dash-recurring-amount { color: var(--yellow); }
 
+/* Price-change / stopped-charging cards. These report a finding rather than a
+   running total, so they sit full-width under the two-up row. Kept in the same
+   flat, hairline-ruled vocabulary as every other card — a finding earns
+   attention from its content, not from a coloured panel. */
+.dash-alert-card { grid-column: 1 / -1; margin-bottom: 1rem; }
+.dash-delta-badge {
+  font-size: 0.68rem; font-weight: 700; border-radius: var(--radius-sm);
+  padding: 0.1rem 0.4rem; font-variant-numeric: tabular-nums;
+}
+.dash-delta-badge.up   { background: rgba(var(--red-rgb), 0.12);   color: var(--red); }
+.dash-delta-badge.down { background: rgba(var(--green-rgb), 0.12); color: var(--green); }
+
 /* Recent transactions */
 .dash-recent-card { margin-bottom: 0; }
 .dash-recent-table { width: 100%; border-collapse: collapse; }
