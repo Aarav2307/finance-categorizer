@@ -227,7 +227,11 @@ export default function HistoryView({ uploads, onView, onDelete, onViewDashboard
                             <span className="history-row-date">
                               {new Date(u.uploaded_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
                             </span>
-                            <span className="history-row-count">{u.transaction_count} txns</span>
+                            {/* A quiet month is kept on purpose, so say so —
+                                a bare "0 txns" reads as a failed import. */}
+                            <span className={u.empty_statement ? 'history-row-count empty' : 'history-row-count'}>
+                              {u.empty_statement ? 'no activity' : `${u.transaction_count} txns`}
+                            </span>
                           </div>
                           <div className="history-row-actions">
                             {confirmDeleteId === u.id ? (

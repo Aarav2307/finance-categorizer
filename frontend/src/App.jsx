@@ -35,6 +35,7 @@ export default function App() {
   const [recurring, setRecurring] = useState([])
   const [uploadNotice, setUploadNotice] = useState(null)
   const [blockedUpload, setBlockedUpload] = useState(null)
+  const [emptyStatement, setEmptyStatement] = useState(false)
   const [accounts, setAccounts] = useState([])
   const [orphanedUploads, setOrphanedUploads] = useState([])
   const [chartFilter, setChartFilter] = useState(null)
@@ -177,6 +178,7 @@ export default function App() {
       setTransactions(data.transactions)
       setSummary(data.summary)
       setRecurring(data.recurring || [])
+      setEmptyStatement(Boolean(data.empty_statement))
       // Surfaces two things a user should see before trusting a fresh
       // upload: a scanned statement was read via OCR (verify the numbers),
       // and/or rows that already exist elsewhere in history (a statement
@@ -280,6 +282,9 @@ export default function App() {
     setTransactions(data.transactions)
     setSummary(data.summary)
     setRecurring(data.recurring || [])
+    // Read from the stored record, not left over from the last upload —
+    // otherwise a past month inherits an unrelated "no activity" note.
+    setEmptyStatement(Boolean(data.empty_statement))
     setChartFilter(null)
     // This notice only means anything for the upload that was just parsed —
     // viewing a past record from History shouldn't carry over an OCR/duplicate
@@ -530,6 +535,7 @@ export default function App() {
             chartFilter={chartFilter}
             accounts={accounts}
             year={uploadLabel?.match(/\b(20\d{2})\b/)?.[1] ?? null}
+            emptyStatement={emptyStatement}
           />
           <SummaryPanel summary={summary} />
           {recurring.length > 0 && <RecurringCard patterns={recurring} />}

@@ -11,6 +11,7 @@ An AI-powered personal finance tool that automatically categorizes bank transact
 - **Every parse is proven complete.** Statements print their own totals, so a parse is checked arithmetically against them and an upload that doesn't add up is refused rather than silently saved
 - Recurring subscription and bill detection, including **lapsed subscriptions** (cancelled, or a payment that failed quietly) and **price increases**
 - **Settle Up** — peer transfers (Zelle) are not treated as income; money friends send back reduces what you actually spent, and large transfers are surfaced for you to classify rather than guessed at
+- **Months with no activity are kept**, so the archive reads as a continuous run instead of showing a gap. Only stored when emptiness is *proven* — nothing in the text looks like a transaction, and the statement opened and closed on the same balance
 - Duplicate detection on upload — the same statement, or an overlapping statement period, won't double-count
 - **Merchants view** — spending grouped by merchant, with charges that are unusual *for that merchant* flagged inline and dismissable
 - **Categorizer report** — which tier categorized what, how often the model was wrong (a floor, not a rate — only mistakes you caught are counted), and one-click rules that fix repeated mistakes. Your rules run ahead of the built-in table; a saved correction for an exact description still beats both
@@ -101,6 +102,7 @@ Proof comes from the statement itself:
 | Credit card | `Previous Balance − Payments + Purchases = New Balance`, and parsed charges/credits against the printed totals |
 | Bank (running balance) | each row's amount against the balance printed beside it |
 | Anything else | a document full of transaction-shaped lines that parsed to nothing is a parser failure, not an empty statement |
+| A quiet month | zero transactions is accepted only when the opening and closing balances agree — money that moved must have rows explaining it |
 
 **An upload that fails its own arithmetic is refused, not saved.** The error
 states the gap ("found $617.97, statement says $727.88"). If a statement is

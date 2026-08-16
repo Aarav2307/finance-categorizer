@@ -301,4 +301,18 @@ def reconcile_generic(txns: list[dict], text: str) -> ReconcileResult:
             checks=[ReconcileCheck("transaction rows", float(shaped), 0.0)],
             reason=f"{shaped} lines look like transactions but none were parsed",
         )
+
+    # A quiet month can be proven rather than assumed: if the statement opened
+    # and closed on the same balance, no money moved, so zero transactions is
+    # the correct reading. That distinguishes a real empty month from a
+    # statement we simply failed to read, which is what makes it safe to store.
+    opening = _find_amount(text, r'Beginning\s+Balance\s*:?\s*\$?(-?[\d,]+\.\d{2})')
+    closing = _find_amount(text, r'Ending\s+Balance\s*:?\s*\$?(-?[\d,]+\.\d{2})')
+    if opening is not None and closing is not None:
+        return ReconcileResult(
+            checked=True,
+            checks=[ReconcileCheck("balance change", 0.0, round(closing - opening, 2))],
+            reason="no transactions, and the balance did not move",
+        )
+
     return ReconcileResult.unverifiable("no transactions found and none apparent in the text")

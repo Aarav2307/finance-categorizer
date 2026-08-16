@@ -1965,3 +1965,7 @@ select option { background: var(--bg-elevated); color: var(--text-primary); }
 }
 .acc-rule-meta { font-size: 0.76rem; color: var(--text-muted); }
 .acc-apply { margin-left: auto; }
+
+/* A month kept deliberately with no activity — muted, not alarming: it is a
+   complete record of a quiet period, not a failed import. */
+.history-row-count.empty { color: var(--text-muted); font-style: italic; }

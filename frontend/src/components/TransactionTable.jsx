@@ -205,7 +205,7 @@ function extractLabelMonth(label) {
   return null
 }
 
-export default function TransactionTable({ transactions, onCorrect, uploadLabel, zelleAliases = {}, onSaveZelleAliases, chartFilter, accounts = [], year = null }) {
+export default function TransactionTable({ transactions, onCorrect, uploadLabel, zelleAliases = {}, onSaveZelleAliases, chartFilter, accounts = [], year = null, emptyStatement = false }) {
   const [editingId, setEditingId] = useState(null)
   const [editValue, setEditValue] = useState('')
   const [savingId, setSavingId] = useState(null)
@@ -654,7 +654,9 @@ export default function TransactionTable({ transactions, onCorrect, uploadLabel,
                   ? `No ${categoryFilter} transactions for this period`
                   : isFiltering
                     ? 'No transactions match these filters'
-                    : 'No transactions to show'}
+                    : emptyStatement
+                      ? 'No activity this month — the balance opened and closed the same. Kept so the record has no gap.'
+                      : 'No transactions to show'}
               </td>
             </tr>
           ) : (

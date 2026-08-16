@@ -897,9 +897,19 @@ def enrich_with_recurring(transactions: list, ref: date_type) -> tuple[list, lis
 # ── History helpers ───────────────────────────────────────────────────────────
 
 def save_to_history(label: str, transactions: list, summary: list,
-                    source_hash: str = "") -> str:
+                    source_hash: str = "", empty_statement: bool = False,
+                    account_name: str = "") -> str:
     HISTORY_DIR.mkdir(exist_ok=True)
+    # Second-resolution IDs collide when statements are uploaded back to back,
+    # and the second one silently overwrote the first one's file — losing an
+    # upload outright from an archive whose whole purpose is a complete record.
+    # Suffixed rather than made finer-grained so existing IDs stay valid.
     upload_id = datetime.now().strftime("%Y%m%d%H%M%S")
+    if (HISTORY_DIR / f"{upload_id}.json").exists():
+        n = 2
+        while (HISTORY_DIR / f"{upload_id}-{n}.json").exists():
+            n += 1
+        upload_id = f"{upload_id}-{n}"
     entry = {
         "id": upload_id,
         "label": label,
@@ -909,6 +919,13 @@ def save_to_history(label: str, transactions: list, summary: list,
         "source_hash": source_hash,
         "transactions": transactions,
         "summary": summary,
+        # A month with no activity, kept so the archive reads as a continuous
+        # run rather than showing a gap where a quiet month was.
+        "empty_statement": empty_statement,
+        # Recorded on the upload itself, not inferred from its rows: an empty
+        # statement has no rows to carry the account, and without this it was
+        # filed under whichever account happened to sort next to it.
+        "account_name": account_name,
     }
     with open(HISTORY_DIR / f"{upload_id}.json", "w") as f:
         json.dump(entry, f, indent=2)
@@ -967,6 +984,7 @@ async def categorize_upload(
             )
 
     parse_report: dict = {"source": "native", "balance_warnings": [], "reconciliation": None}
+    empty_statement = False
     if ext == 'pdf':
         try:
             raw, parse_report = parse_pdf_with_report(content)
@@ -993,15 +1011,22 @@ async def categorize_upload(
                 "hint": "Re-upload with force=true to save it anyway.",
             })
 
-        if not raw:
+        # A month with no activity is a real statement and worth keeping: the
+        # point of the archive is an unbroken run of months, and a missing one
+        # reads as a gap in the record rather than a quiet period. It is only
+        # safe to store because emptiness is *proven* — nothing in the text
+        # looks like a transaction, and where the statement prints balances,
+        # the opening and closing figures agree. A document that clearly does
+        # contain rows we failed to read still fails loudly below.
+        empty_statement = not raw and not parse_report.get("shaped_lines")
+
+        if not raw and not empty_statement:
             raise HTTPException(422, detail={
                 "error": "no_transactions",
                 "message": (
-                    "No transactions could be read from this statement."
-                    + (f" {parse_report['shaped_lines']} lines look like transactions, "
-                       "so this is a format we can't read yet rather than an empty statement."
-                       if parse_report.get("shaped_lines") else
-                       " Nothing in the text looks like a transaction either, so it may genuinely be an empty statement.")
+                    "No transactions could be read from this statement. "
+                    f"{parse_report['shaped_lines']} lines look like transactions, "
+                    "so this is a format we can't read yet rather than an empty statement."
                 ),
                 "format": parse_report.get("format"),
                 "source": parse_report.get("source"),
@@ -1018,7 +1043,10 @@ async def categorize_upload(
     else:
         raise HTTPException(400, "Please upload a .csv or .pdf file")
 
-    if not txns:
+    # An empty PDF statement is kept on purpose (see above); an empty CSV is
+    # still an error, since there is nothing in it to prove it was ever a
+    # statement at all.
+    if not txns and not empty_statement:
         raise HTTPException(400, "No transactions found in file")
 
     cache = load_cache(CACHE_PATH)
@@ -1091,7 +1119,8 @@ async def categorize_upload(
         transactions, dedup.build_index(_load_all_transactions())
     )
 
-    upload_id = save_to_history(label, transactions, summary, incoming_hash)
+    upload_id = save_to_history(label, transactions, summary, incoming_hash,
+                                empty_statement, account_name)
     _add_display_names(transactions)
     return {
         "upload_id":   upload_id,
@@ -1111,6 +1140,10 @@ async def categorize_upload(
         "statement_format": parse_report.get("format"),
         "reconciliation":   parse_report.get("reconciliation"),
         "forced":           bool(force),
+        # A month with no activity, stored deliberately so the archive has no
+        # gap. Flagged so the results page can say so rather than showing an
+        # empty table that looks like a failure.
+        "empty_statement":  bool(empty_statement),
     }
 
 
@@ -1247,6 +1280,9 @@ def list_history(_: str = Depends(require_auth)):
             data = json.load(f)
         _apply_label_date_fallback(data["transactions"], data.get("label", ""))
         meta = _upload_meta(data["transactions"])
+        # Prefer the account stored on the upload; fall back to whatever its
+        # rows say, for records saved before that was recorded.
+        meta["account_name"] = data.get("account_name") or meta["account_name"]
         uploads.append({
             "id": data["id"],
             "label": data["label"],
@@ -1255,6 +1291,10 @@ def list_history(_: str = Depends(require_auth)):
             "summary": data["summary"],
             "max_txn_date": meta["max_txn_date"],
             "account_name": meta["account_name"],
+            # A month deliberately kept with no activity, so the list can say
+            # "no activity" rather than showing a bare "0 txns" that reads as
+            # a failed import.
+            "empty_statement": data.get("empty_statement", False),
         })
     return {"uploads": uploads}
 

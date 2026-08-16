@@ -202,9 +202,25 @@ def test_generic_floor_flags_a_document_full_of_unparsed_rows():
     assert r.checked and not r.ok
 
 
-def test_generic_floor_accepts_a_genuinely_empty_statement():
-    """Chase's quiet months: beginning balance == ending balance, no rows."""
+def test_a_quiet_month_is_proven_empty_not_merely_assumed():
+    """Chase's quiet months. The balance opening and closing on the same figure
+    is proof no money moved, which is what makes it safe to store a statement
+    with zero transactions instead of rejecting it as unreadable."""
     r = formats.reconcile_generic([], "Beginning Balance $3.74\nEnding Balance $3.74\n")
+    assert r.checked and r.ok
+    assert [c.name for c in r.checks] == ["balance change"]
+
+
+def test_a_balance_that_moved_with_no_rows_is_a_failure_not_an_empty_month():
+    """The counterpart, and the reason this is a proof rather than a shortcut:
+    money left the account, so the rows explaining it must exist somewhere we
+    failed to read."""
+    r = formats.reconcile_generic([], "Beginning Balance $500.00\nEnding Balance $412.35\n")
+    assert r.checked and not r.ok
+
+
+def test_still_unverifiable_when_the_statement_prints_no_balances():
+    r = formats.reconcile_generic([], "Some statement with nothing useful on it\n")
     assert not r.checked
     assert r.ok
 
@@ -302,3 +318,73 @@ def test_zero_transactions_is_reported_as_a_parse_failure(monkeypatch):
     detail = r.json()["detail"]
     assert detail["error"] == "no_transactions"
     assert detail["shaped_lines"] == 5
+
+
+# ── Storing a month with no activity ──────────────────────────────────────────
+# The archive's job is an unbroken run of months, so a quiet month has to be
+# storable — but only when its emptiness is proven, never when we simply failed
+# to read it.
+
+def test_a_provably_empty_statement_is_saved(monkeypatch):
+    client, headers = _client_and_auth()
+    _stub_parse(monkeypatch, [], formats.ReconcileResult(
+        checked=True,
+        checks=[formats.ReconcileCheck("balance change", 0.0, 0.0)],
+        reason="no transactions, and the balance did not move",
+    ))
+    import main
+    monkeypatch.setattr(main, "parse_pdf_with_report", lambda content: ([], {
+        "source": "native", "format": None, "page_count": 1,
+        "balance_warnings": [], "text_sample": "",
+        "shaped_lines": 0,          # nothing in the text looks like a row
+        "reconciliation": formats.ReconcileResult(
+            checked=True,
+            checks=[formats.ReconcileCheck("balance change", 0.0, 0.0)],
+        ).to_dict(),
+    }))
+    r = _upload(client, headers, {"label": "Chase Apr 2026"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["empty_statement"] is True
+    assert body["transactions"] == []
+
+    import os
+    p = main.HISTORY_DIR / f"{body['upload_id']}.json"
+    assert p.exists(), "an empty month must still be kept in history"
+    import json as _j
+    assert _j.loads(p.read_text())["empty_statement"] is True
+    os.remove(p)
+
+
+def test_a_statement_full_of_unread_rows_is_still_refused(monkeypatch):
+    """The distinction that makes the above safe: rows are visibly present, so
+    zero parsed is a parser failure, not a quiet month."""
+    client, headers = _client_and_auth()
+    _stub_parse(monkeypatch, [], formats.ReconcileResult.unverifiable("no totals"))
+    r = _upload(client, headers)
+    assert r.status_code == 422
+    assert r.json()["detail"]["error"] == "no_transactions"
+
+
+def test_uploads_in_the_same_second_do_not_overwrite_each_other(monkeypatch, tmp_path):
+    """Upload IDs are second-resolution. Two statements saved back to back
+    landed on the same filename and the second destroyed the first — silent
+    data loss from the archive this app exists to keep."""
+    import main
+    monkeypatch.setattr(main, "HISTORY_DIR", tmp_path)
+    first  = main.save_to_history("Chase Jan 2026", [], [], "hash-a", True)
+    second = main.save_to_history("Chase Mar 2026", [], [], "hash-b", True)
+
+    assert first != second
+    labels = sorted(_json.loads(p.read_text())["label"] for p in tmp_path.glob("*.json"))
+    assert labels == ["Chase Jan 2026", "Chase Mar 2026"]
+
+
+def test_an_empty_month_is_filed_under_its_own_account(monkeypatch, tmp_path):
+    """An empty statement has no rows, and the account used to be read off the
+    rows — so five empty Chase months were filed under the credit card that
+    happened to sort next to them."""
+    import main
+    monkeypatch.setattr(main, "HISTORY_DIR", tmp_path)
+    uid = main.save_to_history("Chase Apr 2026", [], [], "h", True, "Chase")
+    assert _json.loads((tmp_path / f"{uid}.json").read_text())["account_name"] == "Chase"

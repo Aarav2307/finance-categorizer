@@ -141,7 +141,8 @@ export default function SummaryPanel({ summary }) {
       <div className="totals">
         <div>
           <span>Total spending</span>
-          <span className="negative">−{fmtAmt(Math.abs(spending))}</span>
+          {/* No sign on zero — a month with no activity showed "−0.00". */}
+          <span className="negative">{spending === 0 ? '' : '−'}{fmtAmt(Math.abs(spending))}</span>
         </div>
         <div>
           <span>Income</span>
