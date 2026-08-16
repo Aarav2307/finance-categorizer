@@ -42,3 +42,6 @@ unparsed/
 
 # Dismissed unusual-charge flags (references real transactions)
 anomaly_dismissals.json
+# Categorizer report data — both reference real transactions
+corrections_log.json
+user_rules.json

@@ -333,7 +333,7 @@ export default function TransactionTable({ transactions, onCorrect, uploadLabel,
     setSavingId(t.id)
     setSaveError('')
     try {
-      await onCorrect(t.description, t.category, editValue)
+      await onCorrect(t.description, t.category, editValue, { source: t.source, confidence: t.confidence })
       const matchIds = new Set(transactions.filter(x => x.description === t.description).map(x => x.id))
       setFlashIds(matchIds)
       if (matchIds.size > 1) {

@@ -11,6 +11,7 @@ import HistoryView from './components/HistoryView'
 import RecurringCard from './components/RecurringCard'
 import AccountsView from './components/AccountsView'
 import MerchantsView from './components/MerchantsView'
+import AccuracyView from './components/AccuracyView'
 import MigrationView from './components/MigrationView'
 import SpendingTrends from './components/SpendingTrends'
 import DashboardView from './components/DashboardView'
@@ -209,11 +210,20 @@ export default function App() {
       .sort((a, b) => a.total - b.total)
   }
 
-  async function handleCorrect(description, _oldCategory, newCategory) {
+  // The predicted category used to be accepted and thrown away. Forwarding it
+  // is what lets the categorizer report say what the model actually got wrong —
+  // the cache write on the server replaces the guess with the answer.
+  async function handleCorrect(description, oldCategory, newCategory, meta = {}) {
     const res = await apiFetch('/correct', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ description, category: newCategory }),
+      body: JSON.stringify({
+        description,
+        category: newCategory,
+        predicted_category: oldCategory,
+        predicted_source: meta.source ?? null,
+        predicted_confidence: meta.confidence ?? null,
+      }),
     })
     if (!res.ok) {
       const err = await res.json()
@@ -374,6 +384,17 @@ export default function App() {
   )
 
   // ── Views ──────────────────────────────────────────────────────────────────
+  if (view === 'accuracy') {
+    return (
+      <AccuracyView
+        onBack={() => setView('dashboard')}
+        onUpload={() => setView('upload')}
+        onViewHistory={handleViewHistory}
+        userBadge={userBadge}
+      />
+    )
+  }
+
   if (view === 'merchants') {
     return (
       <MerchantsView
@@ -419,6 +440,7 @@ export default function App() {
         onViewHistory={handleViewHistory}
         onViewAccounts={() => goToAccounts('dashboard')}
         onViewMerchants={() => setView('merchants')}
+        onViewAccuracy={() => setView('accuracy')}
         userBadge={userBadge}
         migrationBanner={migrationBanner}
       />

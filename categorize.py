@@ -758,10 +758,48 @@ def get_category_from_cache(entry) -> str:
 
 # ── Rule matching ─────────────────────────────────────────────────────────────
 
-def match_rules(desc: str) -> str | None:
-    key = normalize(desc)
+def match_rules_key(key: str) -> str | None:
+    """
+    As match_rules, but for a key that has ALREADY been normalized.
+
+    normalize() is not idempotent — normalize("TFR TO SV") is "TFR TO", and
+    normalizing that again yields "TFR". Anything holding a normalized key
+    (a cache key, a suggested rule pattern) must match on it directly rather
+    than round-tripping it through normalize a second time.
+    """
     for pattern, category in RULES:
         if pattern.search(key):
+            return category
+    return None
+
+
+def match_rules(desc: str) -> str | None:
+    return match_rules_key(normalize(desc))
+
+
+def match_user_rules(desc: str, rules: list[dict]) -> str | None:
+    """
+    Rules the user added from the categorizer report.
+
+    Patterns are literal fragments of an already-normalised description, not
+    user-authored regex — normalize() has stripped account numbers, processor
+    prefixes and store IDs long before we get here, so "TFR TO" is enough to
+    match every "Web Branch:TFR TO SV 0897…" variant. Escaping them means a
+    stored pattern can never be a runaway expression.
+
+    A malformed entry is skipped rather than raised: one bad rule must not be
+    able to stop the whole upload from categorizing.
+    """
+    return match_user_rules_key(normalize(desc), rules)
+
+
+def match_user_rules_key(key: str, rules: list[dict]) -> str | None:
+    """As match_user_rules, for an already-normalized key. See match_rules_key."""
+    for rule in rules:
+        pattern, category = rule.get("pattern"), rule.get("category")
+        if not pattern or not category:
+            continue
+        if re.search(rf'\b{re.escape(str(pattern).upper())}', key):
             return category
     return None
 

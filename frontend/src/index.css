@@ -1925,3 +1925,43 @@ select option { background: var(--bg-elevated); color: var(--text-primary); }
 .merchant-anomaly-text strong { color: var(--text-primary); font-variant-numeric: tabular-nums; }
 .merchant-anomaly-text.dismissed { text-decoration: line-through; color: var(--text-muted); }
 .merchant-dismiss { margin-left: auto; }
+
+/* ── Categorizer report ───────────────────────────────────────────────────────
+   Reports on the categorizer's own accuracy. Same flat card vocabulary as the
+   rest — the numbers carry the weight, not colour. */
+.acc-bars { display: flex; flex-direction: column; gap: 0.6rem; }
+.acc-bar-row { display: grid; grid-template-columns: 12rem 1fr auto; align-items: center; gap: 0.75rem; }
+.acc-bar-label { font-size: 0.82rem; color: var(--text-secondary); }
+.acc-bar-track { height: 6px; background: rgba(var(--accent-rgb), 0.08); border-radius: var(--radius-pill); overflow: hidden; }
+.acc-bar-fill  { height: 100%; background: var(--accent); border-radius: var(--radius-pill); }
+.acc-bar-fill.model { background: var(--yellow); }
+.acc-bar-value { font-size: 0.82rem; color: var(--text-primary); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.acc-bar-pct   { color: var(--text-muted); }
+
+.acc-headline { display: flex; flex-direction: column; gap: 0.2rem; margin-bottom: 0.6rem; }
+.acc-headline strong { font-family: var(--font-display); font-size: 1.9rem; font-weight: 600; color: var(--text-primary); line-height: 1.1; }
+.acc-headline-sub { font-size: 0.82rem; color: var(--text-secondary); }
+.acc-caveat { font-size: 0.78rem; color: var(--text-muted); line-height: 1.6; }
+
+.acc-confused { display: flex; flex-direction: column; gap: 0.4rem; margin-top: 0.9rem; }
+.acc-confused li { display: flex; align-items: center; gap: 0.5rem; font-size: 0.82rem; flex-wrap: wrap; }
+.acc-from  { color: var(--text-muted); }
+.acc-arrow { color: var(--text-muted); }
+.acc-to    { color: var(--text-primary); font-weight: 500; }
+
+.acc-rules { display: flex; flex-direction: column; gap: 0.5rem; }
+.acc-rule {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem 0.75rem;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--border); border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+}
+.acc-rule-main { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+.acc-pattern {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.8rem; color: var(--text-primary);
+  background: rgba(var(--accent-rgb), 0.07);
+  padding: 0.1rem 0.4rem; border-radius: var(--radius-sm);
+}
+.acc-rule-meta { font-size: 0.76rem; color: var(--text-muted); }
+.acc-apply { margin-left: auto; }

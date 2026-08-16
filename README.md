@@ -13,6 +13,7 @@ An AI-powered personal finance tool that automatically categorizes bank transact
 - **Settle Up** — peer transfers (Zelle) are not treated as income; money friends send back reduces what you actually spent, and large transfers are surfaced for you to classify rather than guessed at
 - Duplicate detection on upload — the same statement, or an overlapping statement period, won't double-count
 - **Merchants view** — spending grouped by merchant, with charges that are unusual *for that merchant* flagged inline and dismissable
+- **Categorizer report** — which tier categorized what, how often the model was wrong (a floor, not a rate — only mistakes you caught are counted), and one-click rules that fix repeated mistakes. Your rules run ahead of the built-in table; a saved correction for an exact description still beats both
 - Monthly spending charts with category breakdown
 - Credit card billing cycle support (configurable per card)
 - Multi-account tracking

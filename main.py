@@ -13,7 +13,7 @@ import bcrypt
 from jose import JWTError, jwt
 
 from categorize import (
-    normalize, match_rules, categorize as run_llm,
+    normalize, match_rules, match_user_rules, categorize as run_llm,
     load_cache, save_cache, get_category_from_cache,
     ALLOWED, CACHE_PATH, CONFIDENCE_THRESHOLD,
 )
@@ -23,6 +23,7 @@ import settle
 import ocr
 import formats
 import merchants
+import accuracy
 
 # ── Auth config ───────────────────────────────────────────────────────────────
 SECRET_KEY = "change-this-secret-in-production"
@@ -42,6 +43,8 @@ ZELLE_NAMES_PATH = Path(__file__).parent / "zelle_names.json"
 ACCOUNTS_PATH        = Path(__file__).parent / "accounts.json"
 SETTLE_OVERRIDES_PATH = Path(__file__).parent / "settle_overrides.json"
 ANOMALY_DISMISSALS_PATH = Path(__file__).parent / "anomaly_dismissals.json"
+CORRECTIONS_LOG_PATH = Path(__file__).parent / "corrections_log.json"
+USER_RULES_PATH      = Path(__file__).parent / "user_rules.json"
 RECURRING_CACHE_PATH = Path(__file__).parent / "recurring_cache.json"
 RECURRING_CACHE_TTL  = 3600  # seconds
 # Bump when detect_recurring's logic or output shape changes, so cached
@@ -1019,6 +1022,7 @@ async def categorize_upload(
         raise HTTPException(400, "No transactions found in file")
 
     cache = load_cache(CACHE_PATH)
+    user_rules = load_user_rules()
     results = {}
     llm_batch = []
 
@@ -1028,9 +1032,16 @@ async def categorize_upload(
             cat = get_category_from_cache(cache[key])
             results[t["id"]] = {"category": cat, "confidence": 1.0, "source": "cache"}
         else:
-            cat = match_rules(t["desc"])
+            # User rules run ahead of the built-in table on purpose: a user
+            # rule exists because the categorizer produced the wrong answer,
+            # so it has to be able to beat a built-in that was the cause. The
+            # exact-match cache still outranks both — specific beats general.
+            cat = match_user_rules(t["desc"], user_rules)
+            source = "user_rule"
+            if not cat:
+                cat, source = match_rules(t["desc"]), "rule"
             if cat:
-                results[t["id"]] = {"category": cat, "confidence": 1.0, "source": "rule"}
+                results[t["id"]] = {"category": cat, "confidence": 1.0, "source": source}
             else:
                 llm_batch.append(t)
 
@@ -1133,6 +1144,12 @@ def get_cache(_: str = Depends(require_auth)):
 class CorrectPayload(BaseModel):
     description: str
     category: str
+    # What the categorizer had guessed, so the correction records a
+    # before-and-after rather than just an answer. Optional: an older client
+    # that doesn't send them still corrects fine, it just logs less.
+    predicted_category:   Optional[str]   = None
+    predicted_source:     Optional[str]   = None
+    predicted_confidence: Optional[float] = None
 
 @app.post("/correct")
 def save_correction(payload: CorrectPayload, _: str = Depends(require_auth)):
@@ -1142,6 +1159,21 @@ def save_correction(payload: CorrectPayload, _: str = Depends(require_auth)):
     key = normalize(payload.description)
     cache[key] = {"category": payload.category, "source": "user_correction", "confidence": 1.0}
     save_cache(CACHE_PATH, cache)
+
+    # The cache write above is destructive — it replaces the guess with the
+    # answer. Logging here is what preserves the pair, and is the only record
+    # of what the categorizer actually got wrong.
+    if payload.predicted_category and payload.predicted_category != payload.category:
+        append_correction({
+            "key":         key,
+            "description": payload.description,
+            "predicted":   payload.predicted_category,
+            "corrected":   payload.category,
+            "source":      payload.predicted_source,
+            "confidence":  payload.predicted_confidence,
+            "at":          datetime.now().isoformat(timespec="seconds"),
+            "origin":      "logged",
+        })
     return {"status": "saved", "key": key, "category": payload.category}
 
 
@@ -1348,6 +1380,86 @@ def settle_unclassify(key: str = Query(...), _: str = Depends(require_auth)):
         raise HTTPException(404, "No override set for that transaction")
     save_settle_overrides(overrides)
     return {"ok": True}
+
+
+def load_corrections() -> list:
+    try:
+        with open(CORRECTIONS_LOG_PATH) as f:
+            return json.load(f)
+    except (FileNotFoundError, json.JSONDecodeError):
+        return []
+
+
+def append_correction(entry: dict) -> None:
+    log = load_corrections()
+    log.append(entry)
+    with open(CORRECTIONS_LOG_PATH, "w") as f:
+        json.dump(log, f, indent=2)
+
+
+def load_user_rules() -> list:
+    try:
+        with open(USER_RULES_PATH) as f:
+            rules = json.load(f)
+    except (FileNotFoundError, json.JSONDecodeError):
+        return []
+    return rules if isinstance(rules, list) else []
+
+
+def save_user_rules(rules: list) -> None:
+    with open(USER_RULES_PATH, "w") as f:
+        json.dump(rules, f, indent=2)
+
+
+class UserRulePayload(BaseModel):
+    pattern:  str
+    category: str
+
+
+@app.get("/accuracy")
+def get_accuracy(_: str = Depends(require_auth)):
+    """How the categorizer is doing, and which rules would fix its mistakes."""
+    return accuracy.summarize(
+        _load_all_transactions(),
+        load_corrections(),
+        load_cache(CACHE_PATH),
+        load_user_rules(),
+    )
+
+
+@app.get("/rules")
+def get_user_rules(_: str = Depends(require_auth)):
+    return {"rules": load_user_rules()}
+
+
+@app.post("/rules")
+def add_user_rule(payload: UserRulePayload, _: str = Depends(require_auth)):
+    if payload.category not in ALLOWED:
+        raise HTTPException(400, f"Category must be one of: {', '.join(sorted(ALLOWED))}")
+    pattern = payload.pattern.strip().upper()
+    if not pattern:
+        raise HTTPException(400, "Pattern cannot be empty")
+
+    rules = load_user_rules()
+    if any(r.get("pattern") == pattern for r in rules):
+        return {"ok": True, "rules": rules}          # applying twice is a no-op
+    rules.append({
+        "pattern":  pattern,
+        "category": payload.category,
+        "created":  datetime.now().isoformat(timespec="seconds"),
+    })
+    save_user_rules(rules)
+    return {"ok": True, "rules": rules}
+
+
+@app.delete("/rules")
+def remove_user_rule(pattern: str = Query(...), _: str = Depends(require_auth)):
+    rules = load_user_rules()
+    remaining = [r for r in rules if r.get("pattern") != pattern.strip().upper()]
+    if len(remaining) == len(rules):
+        raise HTTPException(404, "No such rule")
+    save_user_rules(remaining)
+    return {"ok": True, "rules": remaining}
 
 
 def load_anomaly_dismissals() -> list:
