@@ -428,6 +428,12 @@ export default function TransactionTable({ transactions, onCorrect, uploadLabel,
 
   const filtered = transactions.filter(t => {
     if (filter.trim() && !t.description.toLowerCase().includes(filter.toLowerCase())) return false
+    // Transfers between your own accounts are neither. A credit-card payment
+    // arrives on the card statement as a positive amount, so without this it
+    // would sit in the Income list looking like earnings — the totals already
+    // excluded it, which made the list and the total disagree.
+    const isSelfTransfer = t.category === 'Transfers' || t.category === 'Credit Card Bill'
+    if ((typeFilter === 'expenses' || typeFilter === 'income') && isSelfTransfer) return false
     if (typeFilter === 'expenses' && t.amount >= 0) return false
     if (typeFilter === 'income' && t.amount <= 0) return false
     if (monthFilter) {

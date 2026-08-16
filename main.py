@@ -1245,6 +1245,10 @@ def get_history_entry(upload_id: str, _: str = Depends(require_auth)):
         if key in cache:
             t["category"] = get_category_from_cache(cache[key])
 
+    # Same rule as the dashboard applies, so a single upload's view can't
+    # disagree with the totals it feeds.
+    apply_cc_payment_rule(data["transactions"])
+
     _, recurring = enrich_with_recurring(data["transactions"], ref)
     _add_display_names(data["transactions"])
     data["recurring"] = recurring
@@ -1533,6 +1537,36 @@ def _recurring_cache_valid(cached: dict, fingerprint: str) -> bool:
     except (KeyError, ValueError):
         return False
 
+def apply_cc_payment_rule(txns: list[dict]) -> int:
+    """
+    Re-classify credit-card payments as Transfers, at READ time.
+
+    Paying your card from your own checking account moves money between two
+    accounts you own. It is not spending and not income — and the purchases it
+    settles were already counted on the card statement, so counting the payment
+    too would double-count them.
+
+    This has to run on read, not just on upload. `is_cc_payment` used to be
+    applied only inside POST /categorize, so widening its pattern never fixed
+    statements already imported: a real "Web Branch:UWCU VISA PAYMENT XX-0000"
+    stayed filed under Subscriptions and inflated spending, because it was
+    uploaded before the UWCU pattern existed. Running it here means any future
+    improvement retroactively corrects history instead of only helping the next
+    upload.
+
+    Returns the number of rows reclassified.
+    """
+    fixed = 0
+    for t in txns:
+        if t.get("category") in ("Transfers", "Credit Card Bill"):
+            continue
+        if is_cc_payment(t.get("description", ""), t.get("account_type", ""), t.get("amount", 0)):
+            t["category"] = "Transfers"
+            t["auto_transfer"] = True
+            fixed += 1
+    return fixed
+
+
 def _load_all_transactions() -> list[dict]:
     """Load every history transaction with label-date fallback and cache corrections applied."""
     HISTORY_DIR.mkdir(exist_ok=True)
@@ -1549,6 +1583,9 @@ def _load_all_transactions() -> list[dict]:
             key = normalize(t.get("description", ""))
             if key in cat_cache:
                 t["category"] = get_category_from_cache(cat_cache[key])
+        # After the cache, so a stale cached category can't leave a card payment
+        # counted as spending.
+        apply_cc_payment_rule(txns)
         all_txns.extend(txns)
     _add_display_names(all_txns)
     return all_txns

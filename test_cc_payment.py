@@ -44,3 +44,67 @@ def test_only_applies_to_bank_accounts():
 def test_only_applies_to_outflows():
     """A positive amount is a refund or credit, not a payment being made."""
     assert not is_cc_payment("Web Branch:UWCU VISA PAYMENT XX-0000", "bank", 500.0)
+
+
+# ── Read-time re-classification ───────────────────────────────────────────────
+# is_cc_payment used to run only at upload time, so widening its pattern never
+# fixed statements already imported. A real "Web Branch:UWCU VISA PAYMENT
+# XX-0000" sat under Subscriptions and inflated spending by $2.50, while the
+# card side of the same payment was correctly excluded — a genuine double count.
+
+from main import apply_cc_payment_rule
+
+
+def test_reclassifies_a_payment_the_llm_got_wrong():
+    txns = [{
+        "description": "Web Branch:UWCU VISA PAYMENT XX-0000",
+        "amount": -2.50, "account_type": "bank", "category": "Subscriptions",
+    }]
+    assert apply_cc_payment_rule(txns) == 1
+    assert txns[0]["category"] == "Transfers"
+    assert txns[0]["auto_transfer"] is True
+
+
+def test_reclassifies_the_card_side_too():
+    txns = [{
+        "description": "PAYMENT - THANK YOU",
+        "amount": 81.54, "account_type": "credit_card", "category": "Income",
+    }]
+    assert apply_cc_payment_rule(txns) == 1
+    assert txns[0]["category"] == "Transfers"
+
+
+def test_leaves_real_spending_alone():
+    txns = [
+        {"description": "CHIPOTLE 0312 MADISON WI", "amount": -10.60,
+         "account_type": "credit_card", "category": "Dining"},
+        {"description": "DEBITCARD 7884:PURCHASE MADISON", "amount": -7.50,
+         "account_type": "bank", "category": "Dining"},
+    ]
+    assert apply_cc_payment_rule(txns) == 0
+    assert [t["category"] for t in txns] == ["Dining", "Dining"]
+
+
+def test_already_excluded_rows_are_left_as_they_are():
+    """'Credit Card Bill' is excluded from totals just like 'Transfers', so
+    there's nothing to fix and no reason to churn the user's own labelling."""
+    txns = [{"description": "Web Branch:UWCU VISA PAYMENT XX-0000", "amount": -81.54,
+             "account_type": "bank", "category": "Credit Card Bill"}]
+    assert apply_cc_payment_rule(txns) == 0
+    assert txns[0]["category"] == "Credit Card Bill"
+
+
+def test_both_sides_of_one_payment_end_up_excluded():
+    """The whole point: the purchases were already counted on the card
+    statement, so neither leg of the settlement may be counted again."""
+    txns = [
+        {"description": "Web Branch:UWCU VISA PAYMENT XX-0000", "amount": -34.07,
+         "account_type": "bank", "category": "Subscriptions"},
+        {"description": "PAYMENT - THANK YOU", "amount": 34.07,
+         "account_type": "credit_card", "category": "Income"},
+    ]
+    apply_cc_payment_rule(txns)
+    excluded = {"Transfers", "Credit Card Bill"}
+    assert all(t["category"] in excluded for t in txns)
+    # And they cancel, so the pair contributes nothing to any total.
+    assert round(sum(t["amount"] for t in txns), 2) == 0.0
