@@ -1838,3 +1838,38 @@ select option { background: var(--bg-elevated); color: var(--text-primary); }
   font-size: 0.82rem; color: var(--text-muted);
 }
 .upload-notice-list strong { color: var(--text-primary); font-weight: 600; }
+
+/* ── Blocked upload ───────────────────────────────────────────────────────────
+   A statement whose numbers didn't reconcile against its own printed totals.
+   Red rather than the amber of UploadNotice: this one blocked the save, it
+   isn't advisory. */
+.blocked-upload {
+  max-width: 480px; width: 100%;
+  margin: 1.25rem auto 0;
+  text-align: left;
+  background: rgba(var(--red-rgb),0.06);
+  border: 1px solid rgba(var(--red-rgb),0.28);
+  border-radius: var(--radius-lg);
+  padding: 1.1rem 1.25rem;
+}
+.blocked-upload-head { display: flex; align-items: flex-start; gap: 0.6rem; margin-bottom: 0.6rem; }
+.blocked-upload-icon { flex-shrink: 0; color: var(--red); margin-top: 0.15rem; }
+.blocked-upload-title { font-size: 0.95rem; font-weight: 700; color: var(--text-primary); }
+.blocked-upload-sub  { font-size: 0.8rem; color: var(--red); font-weight: 600; }
+.blocked-upload-msg  { font-size: 0.84rem; color: var(--text-secondary); line-height: 1.55; margin-bottom: 0.6rem; }
+
+.blocked-upload-checks {
+  margin: 0 0 0.75rem; padding-left: 1.1rem;
+  display: flex; flex-direction: column; gap: 0.35rem;
+  font-size: 0.82rem; color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.blocked-upload-checks strong { color: var(--text-primary); }
+.blocked-upload-delta { color: var(--red); font-weight: 700; margin-left: 0.4rem; }
+
+.blocked-upload-actions { display: flex; gap: 0.5rem; margin-top: 0.25rem; }
+.blocked-upload-force { border-color: rgba(var(--red-rgb),0.45); color: var(--red); }
+.blocked-upload-force:hover:not(:disabled) {
+  background: rgba(var(--red-rgb),0.1); border-color: var(--red); color: var(--red);
+}
+.blocked-upload-foot { font-size: 0.75rem; color: var(--text-muted); margin-top: 0.6rem; line-height: 1.5; }

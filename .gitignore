@@ -37,3 +37,5 @@ frontend/dist/
 
 # Logs
 *.log
+# Text captured from statements no parser recognised (real financial data)
+unparsed/

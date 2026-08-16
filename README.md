@@ -7,7 +7,8 @@ An AI-powered personal finance tool that automatically categorizes bank transact
 ## Features
 
 - Automatic categorization via a 3-tier pipeline: cache → regex rules → local LLM
-- Supports CSV and PDF uploads from UWCU, AMEX, Chase, and Wells Fargo — including scanned statements (OCR fallback), with a balance-reconciliation check that flags any transaction whose parsed amount doesn't follow from the statement's own running balance
+- Supports CSV and PDF uploads from UWCU (bank **and credit card**), AMEX, Chase, and Wells Fargo — including scanned statements (OCR fallback)
+- **Every parse is proven complete.** Statements print their own totals, so a parse is checked arithmetically against them and an upload that doesn't add up is refused rather than silently saved
 - Recurring subscription and bill detection, including **lapsed subscriptions** (cancelled, or a payment that failed quietly) and **price increases**
 - **Settle Up** — peer transfers (Zelle) are not treated as income; money friends send back reduces what you actually spent, and large transfers are surfaced for you to classify rather than guessed at
 - Duplicate detection on upload — the same statement, or an overlapping statement period, won't double-count
@@ -84,6 +85,28 @@ OLLAMA_HOST=http://localhost:11434
 ANTHROPIC_API_KEY=...       # only needed when LLM_PROVIDER=anthropic
 ```
 
+## How a statement is read, and how you know it's right
+
+Text comes from the PDF's text layer, or via OCR when the statement is a scanned
+image. It's then matched against a registry of known layouts (`formats.py`);
+each one declares how to detect it, how to parse it, and — required — **how a
+parse of it gets proven complete**.
+
+Proof comes from the statement itself:
+
+| Statement type | Self-check |
+|---|---|
+| Credit card | `Previous Balance − Payments + Purchases = New Balance`, and parsed charges/credits against the printed totals |
+| Bank (running balance) | each row's amount against the balance printed beside it |
+| Anything else | a document full of transaction-shaped lines that parsed to nothing is a parser failure, not an empty statement |
+
+**An upload that fails its own arithmetic is refused, not saved.** The error
+states the gap ("found $617.97, statement says $727.88"). If a statement is
+genuinely unusual, `force=true` saves it anyway — deliberately opt-in.
+
+Adding a new layout means adding one entry to the registry; you cannot register
+it without saying how it will be verified.
+
 ## Maintenance scripts
 
 See [scripts/README.md](scripts/README.md) for the palette generator, the
@@ -94,10 +117,11 @@ live contrast checker, and the one-off date-backfill migration.
 - **Single-user.** Login exists, but all accounts share one dataset — there is
   no per-user separation. Don't treat it as multi-tenant.
 - `SECRET_KEY` in `main.py` is a hardcoded development value.
-- **OCR is less reliable than a real text layer.** A scanned statement's balance
-  chain is reconciled automatically and any mismatch is surfaced on the results
-  page — check flagged transactions against the original before trusting them.
-  Prefer downloading the native/digital PDF from your bank when one is available.
+- **OCR is less reliable than a real text layer.** Reconciliation catches the
+  errors that matter (a misread digit breaks the arithmetic), but prefer the
+  native/digital PDF from your bank when one is available.
+- **A statement layout nobody has written a parser for still won't import.**
+  It will now say so loudly instead of appearing to succeed — see below.
 
 ## Screenshots
 

@@ -21,6 +21,7 @@ from clean import clean_description
 import dedup
 import settle
 import ocr
+import formats
 
 # ── Auth config ───────────────────────────────────────────────────────────────
 SECRET_KEY = "change-this-secret-in-production"
@@ -301,6 +302,10 @@ _STMT_PERIOD_RE = re.compile(
 _STMT_DATE_WORDS_RE = re.compile(
     rf'Statement\s+Date:\s*({_MONTH_NAMES})\s+\d{{1,2}},?\s*(\d{{4}})', re.IGNORECASE
 )
+# UWCU credit card:  "Statement Closing Date March 25, 2026"  (no colon)
+_STMT_CLOSING_RE = re.compile(
+    rf'Statement\s+Closing\s+Date\s*:?\s*({_MONTH_NAMES})\s+\d{{1,2}},?\s*(\d{{4}})', re.IGNORECASE
+)
 
 
 def _extract_statement_end(text: str) -> Optional[tuple[int, int]]:
@@ -324,6 +329,11 @@ def _extract_statement_end(text: str) -> Optional[tuple[int, int]]:
         return int(m.group(4)), _WF_MONTH_MAP[m.group(3).lower()]
 
     m = _STMT_DATE_WORDS_RE.search(text)
+    if m:
+        return int(m.group(2)), _WF_MONTH_MAP[m.group(1).lower()]
+
+    # Credit-card statements label it "Statement Closing Date" with no colon.
+    m = _STMT_CLOSING_RE.search(text)
     if m:
         return int(m.group(2)), _WF_MONTH_MAP[m.group(1).lower()]
 
@@ -599,60 +609,150 @@ def parse_pdf(content: bytes) -> list[dict]:
     return txns
 
 
+# ── Format registry ───────────────────────────────────────────────────────────
+#
+# Dispatch used to be an implicit ladder inside parse_pdf_with_report: Wells
+# Fargo first, then "if fewer than 3 table rows try the text parser", then OCR
+# repeating the same ladder. The ordering carried unwritten assumptions (why 3?)
+# and, more importantly, nothing forced a new format to prove its parse was
+# complete — which is how a credit-card statement came to save zero of its nine
+# transactions without erroring.
+#
+# Now each format states its own detection, parsing and — required —
+# reconciliation. Existing parsers are wrapped, not rewritten: their bodies and
+# tests are untouched, they just gain an explicit reconcile.
+
+def _reconcile_balance_chain(txns: list[dict], text: str) -> formats.ReconcileResult:
+    """
+    Bank statements print a running balance per line, so _parse_text_statement
+    already verifies each row against the previous one. That proves internal
+    consistency, not completeness — a row dropped from the end still leaves a
+    consistent chain — so it stays honest about what it did and didn't check.
+    """
+    _, warnings = _parse_text_statement(text)
+    if warnings:
+        checks = [
+            formats.ReconcileCheck(
+                f"running balance at {w['description'][:40]}",
+                w["expected_balance"], w["printed_balance"],
+            )
+            for w in warnings
+        ]
+        return formats.ReconcileResult(checked=True, checks=checks)
+    return formats.ReconcileResult.unverifiable(
+        "running balances are self-consistent (does not prove no rows were dropped)"
+    )
+
+
+def _build_format_registry() -> list[formats.StatementFormat]:
+    """Dispatch order, explicit and in one place. First match wins."""
+    return [
+        # Most specific first: this needs the issuer AND the credit-card summary
+        # structure, so it can't be confused with a UWCU *bank* statement.
+        formats.StatementFormat(
+            name="uwcu_credit_card",
+            detect=formats.detect_uwcu_cc,
+            parse=formats.parse_uwcu_cc,
+            reconcile=formats.reconcile_uwcu_cc,
+            flip_sign=True,   # statements print charges positive; we store expenses negative
+        ),
+        formats.StatementFormat(
+            name="wells_fargo",
+            detect=_is_wells_fargo,
+            parse=_parse_wells_fargo_statement,
+            reconcile=lambda txns, text: formats.ReconcileResult.unverifiable(
+                "Wells Fargo section totals are not yet cross-checked"
+            ),
+        ),
+        formats.StatementFormat(
+            name="running_balance_statement",   # UWCU bank, Chase text
+            detect=lambda text: bool(_parse_text_statement(text)[0]),
+            parse=lambda text: _parse_text_statement(text)[0],
+            reconcile=_reconcile_balance_chain,
+        ),
+    ]
+
+
 def parse_pdf_with_report(content: bytes) -> tuple[list[dict], dict]:
     """
-    Same extraction as parse_pdf, plus a report on how the data was obtained:
-        {"source": "native" | "ocr", "page_count": int, "balance_warnings": [...]}
+    Extract transactions from a statement PDF, plus a report on how it was read:
+        {"source": "native"|"ocr", "format": str|None, "page_count": int,
+         "balance_warnings": [...], "reconciliation": {...},
+         "text_sample": str, "shaped_lines": int}
 
-    Detects Wells Fargo statements and routes them to a dedicated parser. For
-    other formats, tries table extraction first (Chase-style), then text-line
-    parsing (UWCU/Chase text-extracted format).
+    Text comes from pdfplumber; if the PDF is a scanned image (no text layer)
+    ocr.py rasterizes it and the same parsers run on the OCR output.
 
-    If pdfplumber's text layer is empty across every page but the PDF carries
-    full-page images, the statement was scanned rather than natively
-    generated — reads fine to a person, invisible to every text-based parser
-    here. ocr.py rasterizes and OCRs it, and the SAME already-validated
-    text-line parser then runs on the OCR output; nothing downstream needs to
-    know the difference except that the result gets flagged "source": "ocr"
-    so the user knows to double-check it.
+    Every parse is reconciled against figures the statement printed itself. The
+    caller decides what to do with a failure — this function reports, it does
+    not raise.
     """
-    full_text_pages: list[str] = []
-    txns: list[dict] = []
-    report: dict = {"source": "native", "page_count": 0, "balance_warnings": []}
+    report: dict = {
+        "source": "native", "format": None, "page_count": 0,
+        "balance_warnings": [], "reconciliation": None,
+        "text_sample": "", "shaped_lines": 0,
+    }
 
+    table_txns: list[dict] = []
+    full_text_pages: list[str] = []
     with pdfplumber.open(io.BytesIO(content)) as pdf:
         report["page_count"] = len(pdf.pages)
         for page in pdf.pages:
             for table in (page.extract_tables() or []):
-                txns.extend(_parse_table(table))
+                table_txns.extend(_parse_table(table))
             full_text_pages.append(page.extract_text() or '')
+    text = '\n'.join(full_text_pages)
 
-    full_text = '\n'.join(full_text_pages)
-
-    if _is_wells_fargo(full_text):
-        return _parse_wells_fargo_statement(full_text), report
-
-    if len(txns) < 3:
-        text_txns, warnings = _parse_text_statement(full_text)
-        if text_txns:
-            txns = text_txns
-            report["balance_warnings"] = warnings
-
-    if not txns:
+    # No text layer but full-page images => scanned. Read it with OCR.
+    if not text.strip():
         scanned, page_count = ocr.is_scanned(content)
         if scanned:
             report["source"] = "ocr"
             report["page_count"] = page_count
-            ocr_text = ocr.extract_text(content)
+            text = ocr.extract_text(content)
 
-            if _is_wells_fargo(ocr_text):
-                return _parse_wells_fargo_statement(ocr_text), report
+    report["text_sample"] = text[:1500]
+    report["shaped_lines"] = formats.looks_like_it_has_transactions(text)
 
-            text_txns, warnings = _parse_text_statement(ocr_text)
-            txns = text_txns
-            report["balance_warnings"] = warnings
+    for fmt in _build_format_registry():
+        try:
+            if not fmt.detect(text):
+                continue
+        except Exception:      # a detector must never take the upload down
+            continue
 
-    return txns, report
+        txns = fmt.parse(text)
+        recon = fmt.reconcile(txns, text)
+
+        if fmt.flip_sign:
+            # Reconciliation compared statement-sign figures against the
+            # statement's own totals; only now convert to our convention.
+            for t in txns:
+                t["amount"] = -t["amount"]
+
+        stmt_end = _extract_statement_end(text)
+        for t in txns:
+            if t.get("date") and str(t["date"]).count('/') == 1:
+                t["date"] = _stamp_year(t["date"], stmt_end)
+
+        report["format"] = fmt.name
+        report["reconciliation"] = recon.to_dict()
+        if fmt.name == "running_balance_statement":
+            report["balance_warnings"] = _parse_text_statement(text)[1]
+        return txns, report
+
+    # Chase-style tables: no dedicated format entry, so it lands here.
+    if table_txns:
+        report["format"] = "table"
+        report["reconciliation"] = formats.ReconcileResult.unverifiable(
+            "table-extracted statement has no summary totals to check against"
+        ).to_dict()
+        return table_txns, report
+
+    # Nothing matched. The generic floor decides whether that's an empty
+    # statement or a parser that failed on a format nobody has written yet.
+    report["reconciliation"] = formats.reconcile_generic([], text).to_dict()
+    return [], report
 
 # AMEX CSVs embed "           WI" style city+state suffix in the Description field.
 _AMEX_STATE_RE = re.compile(r'\s{3,}[A-Z]{2}\s*$')
@@ -731,8 +831,32 @@ _CC_PAYMENT_RE = re.compile(
     re.I,
 )
 
+# The same payment seen from the card's side. A credit-card statement records
+# it as a credit ("PAYMENT - THANK YOU"), which after the sign flip becomes a
+# POSITIVE amount — i.e. it would land in income and inflate earnings, the exact
+# mirror of the double-count the bank-side rule prevents.
+_CARD_SIDE_PAYMENT_RE = re.compile(
+    r'\bPAYMENT\s*[-–—]?\s*THANK\s*YOU\b|\bPAYMENT\s+RECEIVED\b|'
+    r'\bONLINE\s+PAYMENT\b|\bAUTOPAY\b',
+    re.I,
+)
+
+
 def is_cc_payment(desc: str, account_type: str, amount: float) -> bool:
-    return account_type == "bank" and amount < 0 and bool(_CC_PAYMENT_RE.search(desc))
+    """
+    True when this row is a credit-card payment rather than real activity —
+    money moving between the user's own accounts, so it belongs in Transfers
+    and must not be counted as either spending or income.
+
+    Both sides of the same payment are caught:
+      bank account,  outflow  →  "UWCU VISA PAYMENT"     (money leaving)
+      credit card,   inflow   →  "PAYMENT - THANK YOU"   (debt reduced)
+    """
+    if account_type == "bank" and amount < 0:
+        return bool(_CC_PAYMENT_RE.search(desc))
+    if account_type == "credit_card" and amount > 0:
+        return bool(_CARD_SIDE_PAYMENT_RE.search(desc))
+    return False
 
 
 # ── Display name helper ───────────────────────────────────────────────────────
@@ -811,6 +935,10 @@ async def categorize_upload(
     label: str = Form(default="Unlabeled"),
     account_name: str = Form(default=""),
     account_type: str = Form(default=""),
+    # Escape hatch: save even when the statement's own totals don't add up.
+    # Deliberately opt-in, so an unusual-but-valid statement is never a dead
+    # end, while the default stays "don't save numbers we can't prove".
+    force: bool = Form(default=False),
     _: str = Depends(require_auth),
 ):
     content = await file.read()
@@ -830,25 +958,48 @@ async def categorize_upload(
                 f"Uploading it again would double-count every transaction in it.",
             )
 
-    parse_report: dict = {"source": "native", "balance_warnings": []}
-    allow_empty = False
+    parse_report: dict = {"source": "native", "balance_warnings": [], "reconciliation": None}
     if ext == 'pdf':
         try:
             raw, parse_report = parse_pdf_with_report(content)
         except Exception as e:
             raise HTTPException(400, f"Could not extract transactions from PDF: {e}")
+
+        recon = parse_report.get("reconciliation") or {}
+
+        # A parse that doesn't reconcile against the statement's own printed
+        # totals is not saved. This replaces the previous `allow_empty` rule,
+        # which quietly accepted a zero-transaction OCR result and is why a
+        # credit-card statement with nine transactions saved none of them
+        # without erroring.
+        if recon.get("checked") and not recon.get("ok") and not force:
+            raise HTTPException(422, detail={
+                "error": "reconciliation_failed",
+                "message": (
+                    "This statement didn't add up, so nothing was saved. "
+                    + recon.get("summary", "")
+                ),
+                "format": parse_report.get("format"),
+                "source": parse_report.get("source"),
+                "reconciliation": recon,
+                "hint": "Re-upload with force=true to save it anyway.",
+            })
+
         if not raw:
-            # A scanned/OCR'd PDF that yielded real statement text but zero
-            # transaction rows is most likely a genuinely quiet period (a
-            # brand-new account's first statement, a month with no activity)
-            # rather than a broken parse — the same PDF that produces this
-            # from a native text layer would already have hit the table/text
-            # parsers above. Only the "we found nothing to read at all" case
-            # is still a hard failure.
-            if parse_report["source"] == "ocr":
-                allow_empty = True
-            else:
-                raise HTTPException(400, "No transactions found in PDF. The statement may use a format we can't read yet.")
+            raise HTTPException(422, detail={
+                "error": "no_transactions",
+                "message": (
+                    "No transactions could be read from this statement."
+                    + (f" {parse_report['shaped_lines']} lines look like transactions, "
+                       "so this is a format we can't read yet rather than an empty statement."
+                       if parse_report.get("shaped_lines") else
+                       " Nothing in the text looks like a transaction either, so it may genuinely be an empty statement.")
+                ),
+                "format": parse_report.get("format"),
+                "source": parse_report.get("source"),
+                "shaped_lines": parse_report.get("shaped_lines", 0),
+                "text_sample": parse_report.get("text_sample", "")[:800],
+            })
         txns = [{"id": i, "desc": t["description"], "amount": t["amount"], "date": t.get("date")} for i, t in enumerate(raw)]
     elif ext == 'csv':
         try:
@@ -859,7 +1010,7 @@ async def categorize_upload(
     else:
         raise HTTPException(400, "Please upload a .csv or .pdf file")
 
-    if not txns and not allow_empty:
+    if not txns:
         raise HTTPException(400, "No transactions found in file")
 
     cache = load_cache(CACHE_PATH)
@@ -939,6 +1090,11 @@ async def categorize_upload(
         # previous one — the signature of a misread digit.
         "parse_source":     parse_report.get("source", "native"),
         "balance_warnings": parse_report.get("balance_warnings", []),
+        # Which layout was recognised, and the arithmetic proving the parse
+        # was complete against the statement's own totals.
+        "statement_format": parse_report.get("format"),
+        "reconciliation":   parse_report.get("reconciliation"),
+        "forced":           bool(force),
     }
 
 

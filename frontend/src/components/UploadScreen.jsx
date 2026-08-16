@@ -1,12 +1,14 @@
 import { useRef, useState } from 'react'
 import { motion } from 'framer-motion'
+import BlockedUpload from './BlockedUpload'
 import { FileText, Sparkles, Lock, UploadCloud, CheckCircle2 } from 'lucide-react'
 
 function defaultLabel() {
   return new Date().toLocaleString('default', { month: 'long', year: 'numeric' })
 }
 
-export default function UploadScreen({ onUpload, onViewHistory, onViewAccounts, onViewDashboard, error, userBadge, accounts = [] }) {
+export default function UploadScreen({ onUpload, onViewHistory, onViewAccounts, onViewDashboard, error, userBadge, accounts = [],
+                                       blockedUpload = null, onForceUpload, onDismissBlocked, busy = false }) {
   const inputRef = useRef(null)
   const [dragging, setDragging] = useState(false)
   const [pending, setPending] = useState(null)
@@ -167,6 +169,13 @@ export default function UploadScreen({ onUpload, onViewHistory, onViewAccounts, 
             </div>
           </form>
         )}
+
+        <BlockedUpload
+          blocked={blockedUpload}
+          onForce={onForceUpload}
+          onDismiss={onDismissBlocked}
+          busy={busy}
+        />
 
         {error && (
           <div className="upload-error" role="alert">

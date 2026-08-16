@@ -32,6 +32,7 @@ export default function App() {
   const [resultsFrom, setResultsFrom] = useState('upload')
   const [recurring, setRecurring] = useState([])
   const [uploadNotice, setUploadNotice] = useState(null)
+  const [blockedUpload, setBlockedUpload] = useState(null)
   const [accounts, setAccounts] = useState([])
   const [orphanedUploads, setOrphanedUploads] = useState([])
   const [chartFilter, setChartFilter] = useState(null)
@@ -143,7 +144,7 @@ export default function App() {
     setHistoryUploads(data.uploads)
   }
 
-  async function handleUpload(file, label, accountName, accountType) {
+  async function handleUpload(file, label, accountName, accountType, force = false) {
     setLoading(true)
     setError(null)
     try {
@@ -154,11 +155,20 @@ export default function App() {
         body.append('account_name', accountName)
         body.append('account_type', accountType)
       }
+      if (force) body.append('force', 'true')
       const res = await apiFetch('/categorize', { method: 'POST', body })
       if (!res.ok) {
         const err = await res.json()
+        // A reconciliation failure returns a structured detail object rather
+        // than a string, so the user can see the actual arithmetic and choose
+        // to save anyway. Anything else is still a plain message.
+        if (err.detail && typeof err.detail === 'object') {
+          setBlockedUpload({ ...err.detail, file, label, accountName, accountType })
+          return
+        }
         throw new Error(err.detail)
       }
+      setBlockedUpload(null)
       const data = await res.json()
       setUploadId(data.upload_id)
       setUploadLabel(label)
@@ -433,6 +443,14 @@ export default function App() {
           error={error}
           userBadge={userBadge}
           accounts={accounts}
+          blockedUpload={blockedUpload}
+          onForceUpload={() => {
+            const b = blockedUpload
+            setBlockedUpload(null)
+            handleUpload(b.file, b.label, b.accountName, b.accountType, true)
+          }}
+          onDismissBlocked={() => setBlockedUpload(null)}
+          busy={loading}
         />
       </>
     )

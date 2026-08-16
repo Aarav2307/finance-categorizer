@@ -341,3 +341,78 @@ def test_scanned_statement_parses_correctly_via_ocr():
     assert round(sum(t["amount"] for t in txns), 2) == round(-5.26 - 10.22 - 22.5 + 8.0 - 16.0 + 5.0
         - 3.0 - 3.47 - 3.47 - 2.5 - 21.9 - 2.2 - 1.99 - 3.47 - 20.0 + 131.75 - 125.0 + 102.0 - 102.0
         + 439.0 - 34.07 + 125.0 + 102.0 + 3.55, 2)
+
+
+# ── Statement Closing Date (credit-card variant) ──────────────────────────────
+
+def test_credit_card_closing_date_without_colon():
+    """UWCU credit cards label it 'Statement Closing Date March 25, 2026' with
+    no colon; the existing regexes all required one, so every CC date came out
+    year-less."""
+    assert _extract_statement_end("Statement Closing Date March 25, 2026") == (2026, 3)
+
+
+def test_closing_date_does_not_break_existing_variants():
+    assert _extract_statement_end("Statement Date: 03/31/26") == (2026, 3)
+    assert _extract_statement_end("Statement Date: May 3, 2002") == (2002, 5)
+    assert _extract_statement_end("September 26, 2025throughOctober 27, 2025") == (2025, 10)
+
+
+# ── End-to-end: the four real credit-card statements ──────────────────────────
+# Acceptance is arithmetic. Each statement prints its own totals, so a correct
+# parse is provable rather than a judgement call. These numbers come from the
+# statements themselves.
+
+import shutil as _shutil
+from pathlib import Path as _Path
+
+from main import parse_pdf_with_report as _parse_report
+
+_CC_DIR = _Path("Statements/UWCU CC")
+_HAS_OCR = _shutil.which("tesseract") is not None and _shutil.which("pdftoppm") is not None
+
+# (filename, transaction count, charges, payments+credits)
+_CC_EXPECTED = [
+    ("UWCU CC March 2026.pdf",  9,   84.04,   2.50),
+    ("UWCU CC April 2026.pdf", 42,  727.88,  92.49),
+    ("UWCU CC May 2026.pdf",    6,   36.13, 753.06),
+    ("UWCU CC July 2026.pdf",   4,   98.19,  98.19),
+]
+
+
+@_pytest.mark.skipif(not _HAS_OCR, reason="tesseract/poppler not installed")
+@_pytest.mark.parametrize("fname,count,charges,credits", _CC_EXPECTED)
+def test_real_credit_card_statements_reconcile(fname, count, charges, credits):
+    path = _CC_DIR / fname
+    if not path.exists():
+        _pytest.skip("fixture not present (Statements/ is gitignored)")
+
+    txns, report = _parse_report(path.read_bytes())
+
+    assert report["format"] == "uwcu_credit_card"
+    assert report["reconciliation"]["checked"] is True
+    assert report["reconciliation"]["ok"] is True, report["reconciliation"]["summary"]
+    assert len(txns) == count
+
+    # Amounts are stored in app convention: expenses negative. The statement
+    # prints charges positive, so the sign must have been flipped exactly once.
+    got_charges = round(-sum(t["amount"] for t in txns if t["amount"] < 0), 2)
+    got_credits = round(sum(t["amount"] for t in txns if t["amount"] > 0), 2)
+    assert got_charges == charges
+    assert got_credits == credits
+
+    # Every row must carry a full year, resolved from the closing date.
+    assert all(str(t["date"]).count("/") == 2 for t in txns)
+
+
+@_pytest.mark.skipif(not _HAS_OCR, reason="tesseract/poppler not installed")
+def test_april_recovers_the_rows_a_strict_parser_dropped():
+    """A strict regex found $617.97 of April's $727.88 — the 12 rows it
+    rejected to OCR-mangled dates summed to exactly $109.91."""
+    path = _CC_DIR / "UWCU CC April 2026.pdf"
+    if not path.exists():
+        _pytest.skip("fixture not present")
+    txns, _ = _parse_report(path.read_bytes())
+    charges = round(-sum(t["amount"] for t in txns if t["amount"] < 0), 2)
+    assert charges == 727.88
+    assert round(charges - 617.97, 2) == 109.91
