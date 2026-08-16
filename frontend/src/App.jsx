@@ -13,6 +13,7 @@ import AccountsView from './components/AccountsView'
 import MigrationView from './components/MigrationView'
 import SpendingTrends from './components/SpendingTrends'
 import DashboardView from './components/DashboardView'
+import UploadNotice from './components/UploadNotice'
 import CategorizingSkeleton from './components/CategorizingSkeleton'
 
 export default function App() {
@@ -30,6 +31,7 @@ export default function App() {
   const [zelleAliases, setZelleAliases] = useState({})
   const [resultsFrom, setResultsFrom] = useState('upload')
   const [recurring, setRecurring] = useState([])
+  const [uploadNotice, setUploadNotice] = useState(null)
   const [accounts, setAccounts] = useState([])
   const [orphanedUploads, setOrphanedUploads] = useState([])
   const [chartFilter, setChartFilter] = useState(null)
@@ -163,6 +165,18 @@ export default function App() {
       setTransactions(data.transactions)
       setSummary(data.summary)
       setRecurring(data.recurring || [])
+      // Surfaces two things a user should see before trusting a fresh
+      // upload: a scanned statement was read via OCR (verify the numbers),
+      // and/or rows that already exist elsewhere in history (a statement
+      // period overlap) — both silent before, neither should be.
+      const ocrSource = data.parse_source === 'ocr'
+      const balanceWarnings = data.balance_warnings || []
+      const duplicates = data.duplicates || []
+      setUploadNotice(
+        (ocrSource || balanceWarnings.length > 0 || duplicates.length > 0)
+          ? { ocrSource, balanceWarnings, duplicates }
+          : null
+      )
       if (accountName) await saveAccount(accountName, accountType)
       await Promise.all([fetchCache(), fetchZelleAliases()])
       setResultsFrom('upload')
@@ -246,6 +260,10 @@ export default function App() {
     setSummary(data.summary)
     setRecurring(data.recurring || [])
     setChartFilter(null)
+    // This notice only means anything for the upload that was just parsed —
+    // viewing a past record from History shouldn't carry over an OCR/duplicate
+    // warning left behind from an earlier, unrelated upload.
+    setUploadNotice(null)
     await Promise.all([fetchCache(), fetchZelleAliases()])
     setResultsFrom('history')
     setView('results')
@@ -278,6 +296,7 @@ export default function App() {
       setTransactions(recurringData.transactions)
       setSummary(recomputeSummary(recurringData.transactions))
       setRecurring(recurringData.recurring || [])
+      setUploadNotice(null)
       await Promise.all([fetchCache(), fetchZelleAliases()])
       setResultsFrom('history')
       setView('results')
@@ -434,6 +453,7 @@ export default function App() {
           </div>
         </div>
         {uploadLabel && <h1 className="upload-label">{uploadLabel}</h1>}
+        <UploadNotice notice={uploadNotice} />
         <motion.div
           key={uploadLabel}
           initial={{ opacity: 0, y: 10 }}

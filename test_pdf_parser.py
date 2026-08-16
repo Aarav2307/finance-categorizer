@@ -239,3 +239,105 @@ def test_stamp_year_earlier_month_same_year():
 
 def test_stamp_year_noop_without_statement_date():
     assert _stamp_year("03/15", None) == "03/15"
+
+
+# ── Balance-chain reconciliation ──────────────────────────────────────────────
+# Both UWCU and Chase text lines print a running balance, so every parsed
+# amount can be checked against previous_balance + amount == printed_balance —
+# a free integrity check using data already being extracted. This matters most
+# for OCR input, where a misread digit changes a number without changing the
+# line's shape (still matches the regex, just wrong).
+
+from main import _parse_text_statement
+
+_CLEAN_STATEMENT = """REWARDS CHECKING
+Date_Activity Amount Balance
+04/30 Balance Forward -------------------------------------------- > 146.64
+05/01 DEBITCARD 7884:PURCHASE MADISON WI 5.26- 141.38
+05/02 Web Branch:Zelle Riya Kapoor 800-533-6773 10.22- 131.16
+05/03 Web Branch:Zelle Taylor Reed 800-533-6773 8.00 139.16
+"""
+
+
+def test_reconciled_chain_produces_no_warnings():
+    txns, warnings = _parse_text_statement(_CLEAN_STATEMENT)
+    assert len(txns) == 3
+    assert warnings == []
+
+
+def test_reconciliation_catches_a_corrupted_balance():
+    """A single misread balance breaks the check both for the line it's on AND
+    the next line (whose expected value now starts from the wrong anchor,
+    since the chain trusts what's printed) — one real error, two adjacent
+    flags. That's expected: the important property is what happens next."""
+    corrupted = _CLEAN_STATEMENT.replace("5.26- 141.38", "5.26- 999.00")
+    txns, warnings = _parse_text_statement(corrupted)
+    assert len(txns) == 3
+    assert len(warnings) == 2
+    assert warnings[0]["description"] == "DEBITCARD 7884:PURCHASE MADISON WI"
+    assert warnings[0]["expected_balance"] == 141.38
+    assert warnings[0]["printed_balance"] == 999.00
+
+
+def test_one_bad_line_does_not_cascade_past_its_immediate_neighbor():
+    """The chain re-anchors on each line's own printed balance, so a single
+    corruption doesn't propagate indefinitely — line 3 (two hops from the
+    corruption) reconciles clean."""
+    corrupted = _CLEAN_STATEMENT.replace("5.26- 141.38", "5.26- 999.00")
+    _, warnings = _parse_text_statement(corrupted)
+    flagged = {w["description"] for w in warnings}
+    assert "Web Branch:Zelle Taylor Reed 800-533-6773" not in flagged
+
+
+def test_balance_forward_resets_the_chain_for_a_second_account_section():
+    """A PDF with two account sections (e.g. checking + savings) must
+    reconcile each independently — a savings section starting at $11,538.67
+    is not a break in the checking section's chain."""
+    two_sections = _CLEAN_STATEMENT + """
+SAVINGS ACCOUNT
+Date_Activity Amount Balance
+04/30 Balance Forward -------------------------------------------- > 11,538.67
+05/06 Deposit 439.00 11,977.67
+"""
+    txns, warnings = _parse_text_statement(two_sections)
+    assert len(txns) == 4
+    assert warnings == []
+
+
+# ── End-to-end against the real scanned statement ─────────────────────────────
+# Skipped when tesseract/poppler aren't installed or the (gitignored, personal)
+# fixture isn't present, same as test_ocr.py.
+
+import shutil
+from pathlib import Path
+import pytest as _pytest
+
+from main import parse_pdf_with_report
+
+_SCANNED_PDF = Path("Statements/UWCU/UWCU May 2026.pdf")
+_HAS_OCR = shutil.which("tesseract") is not None and shutil.which("pdftoppm") is not None
+
+
+@_pytest.mark.skipif(not _HAS_OCR, reason="tesseract/poppler not installed")
+@_pytest.mark.skipif(not _SCANNED_PDF.exists(), reason="fixture not present (gitignored)")
+def test_scanned_statement_parses_correctly_via_ocr():
+    """
+    Every figure below was hand-verified against the statement's own running
+    balance before this test was written — this locks in that correctness,
+    it doesn't establish it.
+    """
+    txns, report = parse_pdf_with_report(_SCANNED_PDF.read_bytes())
+
+    assert report["source"] == "ocr"
+    assert report["balance_warnings"] == []
+    assert len(txns) == 24
+
+    by_date_desc = {(t["date"], t["description"]): t["amount"] for t in txns}
+    # "PINKUS MARKET" appears twice (05/01 and 05/07) — keyed by date to
+    # disambiguate rather than picking an artificially unique description.
+    assert by_date_desc[("05/01/2026", "PINKUS MARKET")] == -5.26
+    assert by_date_desc[("05/31/2026", "DIVIDEND PAID")] == 3.55
+
+    assert round(sum(t["amount"] for t in txns), 2) == round(-5.26 - 10.22 - 22.5 + 8.0 - 16.0 + 5.0
+        - 3.0 - 3.47 - 3.47 - 2.5 - 21.9 - 2.2 - 1.99 - 3.47 - 20.0 + 131.75 - 125.0 + 102.0 - 102.0
+        + 439.0 - 34.07 + 125.0 + 102.0 + 3.55, 2)

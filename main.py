@@ -20,6 +20,7 @@ from categorize import (
 from clean import clean_description
 import dedup
 import settle
+import ocr
 
 # ── Auth config ───────────────────────────────────────────────────────────────
 SECRET_KEY = "change-this-secret-in-production"
@@ -265,12 +266,20 @@ def _parse_table(table: list) -> list[dict]:
 #   UWCU:  "MM/DD description... 2.00- 259.04"   (trailing - = debit)
 #   Chase: "MM/DD Description... -12.97 61.27"   (leading - = debit)
 # Single spaces between all fields; lazy .+? with backtracking finds the split.
+# Group 4 (the trailing balance) is what makes reconciliation below possible —
+# both formats print a running balance on every line, so a misread digit
+# (OCR's most common failure mode) breaks the chain and is catchable.
 _TXN_LINE_RE = re.compile(
-    r'^(\d{2}/\d{2})\s+(.+?)\s+(-?[\d,]+\.\d{2}-?)\s+[\d,]+\.\d{2}\s*$'
+    r'^(\d{2}/\d{2})\s+(.+?)\s+(-?[\d,]+\.\d{2}-?)\s+([\d,]+\.\d{2})\s*$'
 )
 # Matches UWCU continuation lines: "MM/DD/YY MERCHANT NAME"
 # Distinguished from main lines because date is MM/DD/YY (8 chars) not MM/DD (5 chars).
 _UWCU_CONT_RE = re.compile(r'^(\d{2}/\d{2}/\d{2})\s+(.+?)\s*$')
+
+# "04/30 Balance Forward ------------------------------------->  146.64"
+# Seeds (and, on a second account section within one PDF, resets) the running
+# balance the reconciliation chain checks against.
+_BALANCE_FORWARD_RE = re.compile(r'Balance\s+Forward.*?([\d,]+\.\d{2})\s*$', re.IGNORECASE)
 
 _WF_MONTH_MAP: dict[str, int] = {
     'january': 1, 'february': 2, 'march': 3, 'april': 4, 'may': 5, 'june': 6,
@@ -339,21 +348,38 @@ def _stamp_year(md: str, stmt_end: Optional[tuple[int, int]]) -> str:
     return f"{md}/{year}"
 
 
-def _parse_text_statement(text: str) -> list[dict]:
+def _parse_text_statement(text: str) -> tuple[list[dict], list[dict]]:
     """
     Parse text-based bank statements (UWCU and Chase text-extracted lines).
     Both formats share: [whitespace] MM/DD  DESCRIPTION  AMOUNT  BALANCE
     UWCU uses trailing '-' for debits; Chase uses leading '-'.
     UWCU also has continuation lines (MM/DD/YY MERCHANT) that replace the description.
     Dates are emitted as MM/DD/YYYY whenever the statement declares its own date.
+
+    Returns (transactions, balance_warnings). Every UWCU/Chase text line prints
+    a running balance, so each parsed amount is checked against
+    previous_balance + amount == printed_balance — free reconciliation using
+    data the statement already provides, no separate summary-block parser
+    needed. This matters most for OCR input: a misread "3" as "8" changes the
+    amount but the chain breaks immediately rather than silently landing in
+    the wrong total. "Balance Forward" lines seed/reset the chain, so a PDF
+    with more than one account section (e.g. checking + savings) reconciles
+    each independently.
     """
     stmt_end = _extract_statement_end(text)
-    txns = []
+    txns: list[dict] = []
+    warnings: list[dict] = []
     lines = text.splitlines()
     pending = None
+    prev_balance: Optional[float] = None
 
     for line in lines:
         line = line.rstrip()
+
+        bf = _BALANCE_FORWARD_RE.search(line)
+        if bf:
+            prev_balance = _parse_amount(bf.group(1))
+            continue
 
         cont = _UWCU_CONT_RE.match(line)
         if cont and pending is not None:
@@ -372,18 +398,32 @@ def _parse_text_statement(text: str) -> list[dict]:
         if not m:
             continue
 
-        desc   = m.group(2).strip()
-        amount = _parse_amount(m.group(3))
+        desc    = m.group(2).strip()
+        amount  = _parse_amount(m.group(3))
+        balance = _parse_amount(m.group(4))
 
         if not desc or 'balance' in desc.lower() or amount is None:
             continue
+
+        if prev_balance is not None and balance is not None:
+            expected = round(prev_balance + amount, 2)
+            if abs(expected - balance) > 0.01:
+                warnings.append({
+                    "description": desc, "amount": amount,
+                    "expected_balance": expected, "printed_balance": balance,
+                })
+        # Trust the statement's own printed balance for the next link in the
+        # chain, not our computed one — one bad read shouldn't cascade into
+        # flagging every transaction after it.
+        if balance is not None:
+            prev_balance = balance
 
         pending = {"description": desc, "amount": amount, "date": _stamp_year(m.group(1), stmt_end)}
 
     if pending is not None:
         txns.append(pending)
 
-    return txns
+    return txns, warnings
 
 # ── Wells Fargo statement parser ──────────────────────────────────────────────
 
@@ -551,16 +591,37 @@ def _parse_wells_fargo_statement(text: str) -> list[dict]:
 
 
 def parse_pdf(content: bytes) -> list[dict]:
+    """Extract transactions from a bank-statement PDF. Thin wrapper around
+    parse_pdf_with_report() for callers that don't need OCR/reconciliation
+    metadata — kept so the plain-list contract other call sites and tests
+    already depend on doesn't change."""
+    txns, _ = parse_pdf_with_report(content)
+    return txns
+
+
+def parse_pdf_with_report(content: bytes) -> tuple[list[dict], dict]:
     """
-    Extract transactions from a bank-statement PDF.
-    Detects Wells Fargo statements and routes them to a dedicated parser.
-    For other formats, tries table extraction first (Chase-style), then falls
-    back to text-line parsing (UWCU/Chase text-extracted format).
+    Same extraction as parse_pdf, plus a report on how the data was obtained:
+        {"source": "native" | "ocr", "page_count": int, "balance_warnings": [...]}
+
+    Detects Wells Fargo statements and routes them to a dedicated parser. For
+    other formats, tries table extraction first (Chase-style), then text-line
+    parsing (UWCU/Chase text-extracted format).
+
+    If pdfplumber's text layer is empty across every page but the PDF carries
+    full-page images, the statement was scanned rather than natively
+    generated — reads fine to a person, invisible to every text-based parser
+    here. ocr.py rasterizes and OCRs it, and the SAME already-validated
+    text-line parser then runs on the OCR output; nothing downstream needs to
+    know the difference except that the result gets flagged "source": "ocr"
+    so the user knows to double-check it.
     """
     full_text_pages: list[str] = []
     txns: list[dict] = []
+    report: dict = {"source": "native", "page_count": 0, "balance_warnings": []}
 
     with pdfplumber.open(io.BytesIO(content)) as pdf:
+        report["page_count"] = len(pdf.pages)
         for page in pdf.pages:
             for table in (page.extract_tables() or []):
                 txns.extend(_parse_table(table))
@@ -569,14 +630,29 @@ def parse_pdf(content: bytes) -> list[dict]:
     full_text = '\n'.join(full_text_pages)
 
     if _is_wells_fargo(full_text):
-        return _parse_wells_fargo_statement(full_text)
+        return _parse_wells_fargo_statement(full_text), report
 
     if len(txns) < 3:
-        text_txns = _parse_text_statement(full_text)
+        text_txns, warnings = _parse_text_statement(full_text)
         if text_txns:
             txns = text_txns
+            report["balance_warnings"] = warnings
 
-    return txns
+    if not txns:
+        scanned, page_count = ocr.is_scanned(content)
+        if scanned:
+            report["source"] = "ocr"
+            report["page_count"] = page_count
+            ocr_text = ocr.extract_text(content)
+
+            if _is_wells_fargo(ocr_text):
+                return _parse_wells_fargo_statement(ocr_text), report
+
+            text_txns, warnings = _parse_text_statement(ocr_text)
+            txns = text_txns
+            report["balance_warnings"] = warnings
+
+    return txns, report
 
 # AMEX CSVs embed "           WI" style city+state suffix in the Description field.
 _AMEX_STATE_RE = re.compile(r'\s{3,}[A-Z]{2}\s*$')
@@ -754,13 +830,25 @@ async def categorize_upload(
                 f"Uploading it again would double-count every transaction in it.",
             )
 
+    parse_report: dict = {"source": "native", "balance_warnings": []}
+    allow_empty = False
     if ext == 'pdf':
         try:
-            raw = parse_pdf(content)
+            raw, parse_report = parse_pdf_with_report(content)
         except Exception as e:
             raise HTTPException(400, f"Could not extract transactions from PDF: {e}")
         if not raw:
-            raise HTTPException(400, "No transactions found in PDF. The statement may use a format we can't read yet.")
+            # A scanned/OCR'd PDF that yielded real statement text but zero
+            # transaction rows is most likely a genuinely quiet period (a
+            # brand-new account's first statement, a month with no activity)
+            # rather than a broken parse — the same PDF that produces this
+            # from a native text layer would already have hit the table/text
+            # parsers above. Only the "we found nothing to read at all" case
+            # is still a hard failure.
+            if parse_report["source"] == "ocr":
+                allow_empty = True
+            else:
+                raise HTTPException(400, "No transactions found in PDF. The statement may use a format we can't read yet.")
         txns = [{"id": i, "desc": t["description"], "amount": t["amount"], "date": t.get("date")} for i, t in enumerate(raw)]
     elif ext == 'csv':
         try:
@@ -771,7 +859,7 @@ async def categorize_upload(
     else:
         raise HTTPException(400, "Please upload a .csv or .pdf file")
 
-    if not txns:
+    if not txns and not allow_empty:
         raise HTTPException(400, "No transactions found in file")
 
     cache = load_cache(CACHE_PATH)
@@ -844,6 +932,13 @@ async def categorize_upload(
         "summary":     summary,
         "recurring":   recurring,
         "duplicates":  duplicates,
+        # How the PDF was read, so the UI can ask for a closer look when it
+        # matters: "ocr" means this came from a scanned image via Tesseract,
+        # not a real text layer, and balance_warnings lists any transaction
+        # whose printed running balance didn't reconcile against the
+        # previous one — the signature of a misread digit.
+        "parse_source":     parse_report.get("source", "native"),
+        "balance_warnings": parse_report.get("balance_warnings", []),
     }
 
 

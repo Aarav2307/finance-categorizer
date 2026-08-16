@@ -1815,3 +1815,26 @@ select option { background: var(--bg-elevated); color: var(--text-primary); }
 @media (max-width: 640px) {
   .settle-figures { grid-template-columns: 1fr; }
 }
+
+/* ── Upload notice ────────────────────────────────────────────────────────────
+   OCR provenance, balance-reconciliation flags, and duplicate rows on a
+   just-completed upload — three things that used to be silent. Amber, like
+   the migration banner, but an inline card rather than a sticky top bar:
+   this is about the statement just below it, not a persistent site notice. */
+.upload-notice {
+  display: flex; flex-direction: column; gap: 0.7rem;
+  background: rgba(var(--yellow-rgb),0.08);
+  border: 1px solid rgba(var(--yellow-rgb),0.25);
+  border-radius: var(--radius-lg);
+  padding: 1rem 1.25rem;
+  margin-bottom: 1.5rem;
+  font-size: 0.85rem; color: var(--text-secondary);
+}
+.upload-notice-row { display: flex; align-items: flex-start; gap: 0.6rem; }
+.upload-notice-icon { flex-shrink: 0; color: var(--yellow); margin-top: 0.15rem; }
+.upload-notice-list {
+  margin: 0.5rem 0 0; padding-left: 1.1rem;
+  display: flex; flex-direction: column; gap: 0.3rem;
+  font-size: 0.82rem; color: var(--text-muted);
+}
+.upload-notice-list strong { color: var(--text-primary); font-weight: 600; }

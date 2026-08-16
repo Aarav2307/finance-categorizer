@@ -7,7 +7,7 @@ An AI-powered personal finance tool that automatically categorizes bank transact
 ## Features
 
 - Automatic categorization via a 3-tier pipeline: cache → regex rules → local LLM
-- Supports CSV and PDF uploads from UWCU, AMEX, Chase, and Wells Fargo
+- Supports CSV and PDF uploads from UWCU, AMEX, Chase, and Wells Fargo — including scanned statements (OCR fallback), with a balance-reconciliation check that flags any transaction whose parsed amount doesn't follow from the statement's own running balance
 - Recurring subscription and bill detection, including **lapsed subscriptions** (cancelled, or a payment that failed quietly) and **price increases**
 - **Settle Up** — peer transfers (Zelle) are not treated as income; money friends send back reduces what you actually spent, and large transfers are surfaced for you to classify rather than guessed at
 - Duplicate detection on upload — the same statement, or an overlapping statement period, won't double-count
@@ -52,6 +52,7 @@ statement.
 - Python 3.13+
 - Node.js 18+
 - [Ollama](https://ollama.com) with llama3.2 pulled (`ollama pull llama3.2`) — for the default local path
+- **Optional, for scanned statements:** [Tesseract](https://github.com/tesseract-ocr/tesseract) and Poppler — a statement that's a scanned image rather than a native PDF has no text layer for `pdfplumber` to read, so it falls back to OCR. macOS: `brew install tesseract poppler`. Without these, a scanned PDF fails to parse with a clear error instead of silently returning nothing.
 
 ### Run locally
 
@@ -93,6 +94,10 @@ live contrast checker, and the one-off date-backfill migration.
 - **Single-user.** Login exists, but all accounts share one dataset — there is
   no per-user separation. Don't treat it as multi-tenant.
 - `SECRET_KEY` in `main.py` is a hardcoded development value.
+- **OCR is less reliable than a real text layer.** A scanned statement's balance
+  chain is reconciled automatically and any mismatch is surfaced on the results
+  page — check flagged transactions against the original before trusting them.
+  Prefer downloading the native/digital PDF from your bank when one is available.
 
 ## Screenshots
 
