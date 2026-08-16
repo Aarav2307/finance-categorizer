@@ -1,0 +1,187 @@
+"""
+Per-merchant spending: what you spend where, and which charges are unusual for
+the merchant that made them.
+
+summarize(transactions, dismissals) is the only public entry point.
+Each transaction dict needs: description (str), amount (float), date (str),
+and optionally category and account_name.
+
+── On the anomaly rule ───────────────────────────────────────────────────────
+
+"Unusual" only means something against a stable baseline, and most of this rule
+is about refusing to answer when there isn't one. Measured against 890 real
+transactions, a plain median+MAD z-score produced 21 flags, nearly all noise.
+Each guard below removed a specific class of it:
+
+  MIN_OCCURRENCES   4 visits is not a spending habit, so there is nothing for a
+                    charge to be unusual against.
+  MAX_REL_MAD       Amazon ranges $4.98–$101.28. Its variance IS its norm, so a
+                    $101 charge there is unremarkable while the same rule would
+                    call it a 7x outlier. Merchants that are inherently
+                    scattered are excluded rather than flagged constantly.
+  ANOMALY_FLOOR     A $4.35 vending charge against a $1.75 usual is 2.5x and
+                    statistically extreme — and completely uninteresting. An
+                    alert nobody acts on trains you to ignore the ones that
+                    matter.
+  the blocklist     recurring.py already decided AMAZON/UBER/LYFT are variable
+                    merchants; reusing that keeps one answer in the app.
+
+Note there is deliberately no z-score. 20 of 29 qualifying merchants have
+MAD = 0.00 (a vending machine is always exactly $2.50), so |x-med|/MAD divides
+by zero and yields nonsense like z=2476. Ratio-to-median plus an absolute
+dollar delta is stable no matter how tight the baseline.
+"""
+
+import re
+import statistics
+from collections import defaultdict
+from typing import Iterable, Optional
+
+from recurring import _is_blocked, normalize_merchant
+
+# A charge must clear BOTH of these to be unusual: twice the usual amount and
+# at least $20 more than it. Either alone flags noise — see the module docstring.
+ANOMALY_MULTIPLIER = 2.0
+ANOMALY_FLOOR = 20.00
+
+# Baseline requirements for the merchant itself.
+MIN_OCCURRENCES = 5
+MAX_REL_MAD = 0.35
+
+# Money moved between your own accounts, or received. Not spending at a
+# merchant, so it has no place in a merchant view. Mirrors the exclusions
+# settle.py and the dashboard already apply.
+EXCLUDED_CATEGORIES = frozenset({'Transfers', 'Zelle', 'Credit Card Bill', 'Income'})
+
+# Moving money between your own checking and savings is never a merchant, and
+# the category alone can't be trusted to say so: two real "TFR TO SV" rows are
+# filed under Transport. Matching the descriptor as well means one bad label
+# can't invent a $227 merchant out of a savings transfer.
+_INTERNAL_TRANSFER_RE = re.compile(r'\bTFR\s+(?:TO|FROM)\s+(?:SV|CK)\b', re.I)
+
+
+def anomaly_key(txn: dict, merchant_key: str, occurrence: int = 0) -> str:
+    """
+    Stable identity for one flagged charge, so a dismissal survives re-uploads
+    and re-categorization. Same shape as settle.txn_key, including the
+    occurrence suffix — the same merchant really can charge the same amount
+    twice in a day, and without it one of them silently inherits the other's
+    dismissal.
+    """
+    base = f"{txn.get('date')}|{round(abs(float(txn.get('amount', 0))), 2)}|{merchant_key}"
+    return base if occurrence == 0 else f"{base}#{occurrence}"
+
+
+def _spend_rows(transactions: Iterable[dict]) -> list[dict]:
+    return [
+        t for t in transactions
+        if float(t.get('amount', 0)) < 0
+        and t.get('category') not in EXCLUDED_CATEGORIES
+        and not _INTERNAL_TRANSFER_RE.search(t.get('description', ''))
+    ]
+
+
+def _relative_dispersion(amounts: list[float]) -> float:
+    """
+    Median absolute deviation as a fraction of the median — how scattered this
+    merchant's charges normally are. 0.0 means every charge is identical.
+    """
+    med = statistics.median(amounts)
+    if med <= 0:
+        return float('inf')
+    mad = statistics.median([abs(a - med) for a in amounts])
+    return mad / med
+
+
+def _find_anomalies(
+    key: str,
+    rows: list[dict],
+    amounts: list[float],
+    median: float,
+    dismissals: set[str],
+) -> list[dict]:
+    seen: dict[str, int] = {}
+    found = []
+    for t, amount in zip(rows, amounts):
+        if amount < median * ANOMALY_MULTIPLIER or (amount - median) < ANOMALY_FLOOR:
+            continue
+        base = anomaly_key(t, key)
+        n = seen.get(base, 0)
+        seen[base] = n + 1
+        found.append({
+            'key':         anomaly_key(t, key, n),
+            'date':        t.get('date'),
+            'amount':      round(amount, 2),
+            'usual':       round(median, 2),
+            'times_usual': round(amount / median, 1) if median else None,
+            'excess':      round(amount - median, 2),
+            'description': t.get('description', ''),
+            'dismissed':   anomaly_key(t, key, n) in dismissals,
+        })
+    return found
+
+
+def summarize(
+    transactions: list[dict],
+    dismissals: Optional[Iterable[str]] = None,
+) -> dict:
+    """
+    Aggregate spending by merchant, newest activity first within each sort.
+
+    Returns {'merchants': [...], 'anomaly_count': N, 'tracked_total': X}
+    where anomaly_count counts only anomalies the user has not dismissed.
+    """
+    dismissed = set(dismissals or ())
+
+    groups: dict[str, list[dict]] = defaultdict(list)
+    for t in _spend_rows(transactions):
+        key = normalize_merchant(t.get('description', ''))
+        if key:
+            groups[key].append(t)
+
+    merchants = []
+    for key, rows in groups.items():
+        amounts = [abs(float(t['amount'])) for t in rows]
+        median = statistics.median(amounts)
+
+        # Most frequent raw descriptor, so the display name is something the
+        # user recognises from their statement rather than the stripped key.
+        counts: dict[str, int] = defaultdict(int)
+        for t in rows:
+            counts[t.get('description', '')] += 1
+        display_name = max(counts, key=counts.__getitem__)
+
+        eligible = (
+            len(rows) >= MIN_OCCURRENCES
+            and not _is_blocked(key)
+            and _relative_dispersion(amounts) <= MAX_REL_MAD
+        )
+        anomalies = (
+            _find_anomalies(key, rows, amounts, median, dismissed) if eligible else []
+        )
+
+        dates = sorted(str(t.get('date') or '') for t in rows if t.get('date'))
+        merchants.append({
+            'key':           key,
+            'display_name':  display_name,
+            'total':         round(sum(amounts), 2),
+            'count':         len(rows),
+            'median':        round(median, 2),
+            'average':       round(sum(amounts) / len(amounts), 2),
+            'min':           round(min(amounts), 2),
+            'max':           round(max(amounts), 2),
+            'first_seen':    dates[0] if dates else None,
+            'last_seen':     dates[-1] if dates else None,
+            'categories':    sorted({t.get('category') for t in rows if t.get('category')}),
+            'accounts':      sorted({t.get('account_name') for t in rows if t.get('account_name')}),
+            'anomalies':     anomalies,
+        })
+
+    merchants.sort(key=lambda m: -m['total'])
+    return {
+        'merchants':     merchants,
+        'anomaly_count': sum(
+            1 for m in merchants for a in m['anomalies'] if not a['dismissed']
+        ),
+        'tracked_total': round(sum(m['total'] for m in merchants), 2),
+    }

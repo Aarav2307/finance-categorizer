@@ -39,3 +39,6 @@ frontend/dist/
 *.log
 # Text captured from statements no parser recognised (real financial data)
 unparsed/
+
+# Dismissed unusual-charge flags (references real transactions)
+anomaly_dismissals.json

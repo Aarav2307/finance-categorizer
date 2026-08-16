@@ -12,6 +12,7 @@ An AI-powered personal finance tool that automatically categorizes bank transact
 - Recurring subscription and bill detection, including **lapsed subscriptions** (cancelled, or a payment that failed quietly) and **price increases**
 - **Settle Up** — peer transfers (Zelle) are not treated as income; money friends send back reduces what you actually spent, and large transfers are surfaced for you to classify rather than guessed at
 - Duplicate detection on upload — the same statement, or an overlapping statement period, won't double-count
+- **Merchants view** — spending grouped by merchant, with charges that are unusual *for that merchant* flagged inline and dismissable
 - Monthly spending charts with category breakdown
 - Credit card billing cycle support (configurable per card)
 - Multi-account tracking

@@ -22,6 +22,7 @@ import dedup
 import settle
 import ocr
 import formats
+import merchants
 
 # ── Auth config ───────────────────────────────────────────────────────────────
 SECRET_KEY = "change-this-secret-in-production"
@@ -40,12 +41,16 @@ HISTORY_DIR = Path(__file__).parent / "history"
 ZELLE_NAMES_PATH = Path(__file__).parent / "zelle_names.json"
 ACCOUNTS_PATH        = Path(__file__).parent / "accounts.json"
 SETTLE_OVERRIDES_PATH = Path(__file__).parent / "settle_overrides.json"
+ANOMALY_DISMISSALS_PATH = Path(__file__).parent / "anomaly_dismissals.json"
 RECURRING_CACHE_PATH = Path(__file__).parent / "recurring_cache.json"
 RECURRING_CACHE_TTL  = 3600  # seconds
 # Bump when detect_recurring's logic or output shape changes, so cached
 # patterns computed by an older algorithm are discarded rather than served.
 # 2: lapse detection, chronological price-change detection, occurrence floor.
-RECURRING_ALGO_VERSION = 2
+# 3: merchant normalisation fixes (Chase "Card Purchase MM/DD" prefix, leftover
+#    ACH punctuation, repeated trailing account numbers) — these change which
+#    transactions group together, so older cached patterns are wrong.
+RECURRING_ALGO_VERSION = 3
 
 app = FastAPI()
 
@@ -1342,6 +1347,64 @@ def settle_unclassify(key: str = Query(...), _: str = Depends(require_auth)):
     if overrides.pop(key, None) is None:
         raise HTTPException(404, "No override set for that transaction")
     save_settle_overrides(overrides)
+    return {"ok": True}
+
+
+def load_anomaly_dismissals() -> list:
+    try:
+        with open(ANOMALY_DISMISSALS_PATH) as f:
+            return json.load(f)
+    except (FileNotFoundError, json.JSONDecodeError):
+        return []
+
+
+def save_anomaly_dismissals(keys: list) -> None:
+    with open(ANOMALY_DISMISSALS_PATH, "w") as f:
+        json.dump(keys, f, indent=2)
+
+
+class AnomalyDismissPayload(BaseModel):
+    key: str
+
+
+@app.get("/merchants")
+def get_merchants(sort: str = Query(default="total"), _: str = Depends(require_auth)):
+    """
+    Spending grouped by merchant, with charges that are unusual for that
+    merchant flagged inline.
+    """
+    result = merchants.summarize(_load_all_transactions(), load_anomaly_dismissals())
+
+    keys = {
+        "total":  lambda m: -m["total"],
+        "count":  lambda m: -m["count"],
+        "recent": lambda m: str(m["last_seen"] or ""),
+        "name":   lambda m: m["display_name"].upper(),
+    }
+    if sort not in keys:
+        raise HTTPException(400, f"sort must be one of: {', '.join(sorted(keys))}")
+    result["merchants"].sort(key=keys[sort], reverse=(sort == "recent"))
+    result["sort"] = sort
+    return result
+
+
+@app.post("/merchants/dismiss")
+def dismiss_anomaly(payload: AnomalyDismissPayload, _: str = Depends(require_auth)):
+    """Stop flagging one charge. The merchant keeps its row; only the flag goes."""
+    keys = load_anomaly_dismissals()
+    if payload.key not in keys:
+        keys.append(payload.key)
+        save_anomaly_dismissals(keys)
+    return {"ok": True, "key": payload.key}
+
+
+@app.delete("/merchants/dismiss")
+def restore_anomaly(key: str = Query(...), _: str = Depends(require_auth)):
+    keys = load_anomaly_dismissals()
+    if key not in keys:
+        raise HTTPException(404, "That charge is not dismissed")
+    keys.remove(key)
+    save_anomaly_dismissals(keys)
     return {"ok": True}
 
 

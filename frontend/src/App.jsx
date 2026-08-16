@@ -10,6 +10,7 @@ import CacheEditor from './components/CacheEditor'
 import HistoryView from './components/HistoryView'
 import RecurringCard from './components/RecurringCard'
 import AccountsView from './components/AccountsView'
+import MerchantsView from './components/MerchantsView'
 import MigrationView from './components/MigrationView'
 import SpendingTrends from './components/SpendingTrends'
 import DashboardView from './components/DashboardView'
@@ -373,6 +374,17 @@ export default function App() {
   )
 
   // ── Views ──────────────────────────────────────────────────────────────────
+  if (view === 'merchants') {
+    return (
+      <MerchantsView
+        onBack={() => setView('dashboard')}
+        onUpload={() => setView('upload')}
+        onViewHistory={handleViewHistory}
+        userBadge={userBadge}
+      />
+    )
+  }
+
   if (view === 'accounts') {
     return (
       <AccountsView
@@ -406,6 +418,7 @@ export default function App() {
         onUpload={() => setView('upload')}
         onViewHistory={handleViewHistory}
         onViewAccounts={() => goToAccounts('dashboard')}
+        onViewMerchants={() => setView('merchants')}
         userBadge={userBadge}
         migrationBanner={migrationBanner}
       />

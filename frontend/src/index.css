@@ -1873,3 +1873,55 @@ select option { background: var(--bg-elevated); color: var(--text-primary); }
   background: rgba(var(--red-rgb),0.1); border-color: var(--red); color: var(--red);
 }
 .blocked-upload-foot { font-size: 0.75rem; color: var(--text-muted); margin-top: 0.6rem; line-height: 1.5; }
+
+/* A data table needs more room than the 640px settings-form column that
+   .accounts-content is sized for; at that width the last column clips. */
+.accounts-content.wide { max-width: 940px; justify-content: flex-start; }
+
+/* ── Merchants view ───────────────────────────────────────────────────────────
+   Spending grouped by merchant. An unusual charge is reported in the same flat,
+   hairline vocabulary as the other finding surfaces — it earns attention from
+   its content, not from a coloured panel. */
+.merchant-anomaly-count {
+  display: inline-flex; align-items: center; gap: 0.3rem;
+  color: var(--red); font-weight: 600;
+}
+
+.merchant-sorts { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 1rem; }
+
+/* The table is the one genuinely wide element on the page, so it scrolls
+   inside its own container rather than pushing the document sideways. */
+.merchant-table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+}
+.merchant-table { width: 100%; border-collapse: collapse; font-size: 0.87rem; min-width: 540px; }
+.merchant-table th {
+  text-align: left; font-size: 0.68rem; font-weight: 500;
+  text-transform: uppercase; letter-spacing: 0.1em; color: var(--text-muted);
+  padding: 0.85rem 1rem; border-bottom: 1px solid var(--border); white-space: nowrap;
+}
+.merchant-table td { padding: 0.7rem 1rem; border-bottom: 1px solid var(--border); }
+.merchant-table tbody tr:last-child td { border-bottom: none; }
+.merchant-table .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.merchant-table .muted { color: var(--text-muted); }
+
+.merchant-row:hover { background: rgba(var(--accent-rgb), 0.03); }
+.merchant-name { display: block; color: var(--text-primary); font-weight: 500; }
+.merchant-cats { display: block; font-size: 0.72rem; color: var(--text-muted); margin-top: 0.15rem; }
+
+.merchant-anomaly-row td { border-bottom: 1px solid var(--border); padding-top: 0; }
+.merchant-anomaly {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem;
+  font-size: 0.8rem; color: var(--text-secondary);
+  padding: 0.5rem 0.75rem;
+  border-left: 2px solid rgba(var(--red-rgb), 0.4);
+  background: rgba(var(--red-rgb), 0.04);
+  border-radius: var(--radius-sm);
+}
+.merchant-anomaly-icon { color: var(--red); flex-shrink: 0; }
+.merchant-anomaly-text strong { color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.merchant-anomaly-text.dismissed { text-decoration: line-through; color: var(--text-muted); }
+.merchant-dismiss { margin-left: auto; }

@@ -19,6 +19,18 @@ _PROCESSOR_PREFIX_RE = re.compile(
     r'^(?:APLPAY|APPLEPAYPAY|PAYPAL|SQ|PP|TST|ACH|POS|ONLINE|DEBIT|CHECKCARD)\s*\*?\s*',
 )
 
+# Chase writes the posting date into the descriptor: "Card Purchase 11/14 Pinkus
+# Market Madison WI". The slash rule below would then cut at that date and delete
+# the merchant entirely, collapsing unrelated Chase rows into date buckets like
+# "CARD PURCHASE 11" — a restaurant, a vending machine and a grocery under one
+# name. Stripped first so the real merchant survives.
+_CARD_PURCHASE_PREFIX_RE = re.compile(r'^CARD\s+PURCHASE\s+\d{1,2}/\d{1,2}\s+')
+
+# Punctuation left behind once a processor prefix is removed ("ACH:FOO" → ":FOO").
+# Without this, ACH descriptors keep a leading colon and split one merchant into
+# two identities.
+_LEADING_PUNCT_RE = re.compile(r'^[:\-\s]+')
+
 # Any remaining asterisk in the description is a separator — replace with space.
 # "OPENAI *CHATGPT" → "OPENAI CHATGPT"  (processor prefix NOT stripped for OPENAI)
 _ASTERISK_RE = re.compile(r'\s*\*\s*')
@@ -27,20 +39,33 @@ _ASTERISK_RE = re.compile(r'\s*\*\s*')
 _SLASH_SUFFIX_RE = re.compile(r'/.*$')
 
 _STORE_NUM_RE    = re.compile(r'\s*#\d+')
-_TRAILING_NUM_RE = re.compile(r'\s+\d{6,}\s*$')
+# ACH trailing metadata: "... 0000000000 Web ID: MSNE00000". Stripped before the
+# trailing-number rule, which is anchored to end-of-string and would otherwise
+# never fire on descriptors carrying it.
+_ACH_META_RE = re.compile(r'\s*WEB\s*ID:.*$', re.I)
+
+# One or more trailing account/transaction numbers, each optionally signed.
+# Repeating: the bursar writes "UWMSNBURSAROFFC 6082659738 000000000" on one
+# statement and "-6082659738" on another; stripping a single unsigned group left
+# those as two merchants splitting the same $48k of tuition.
+_TRAILING_NUM_RE = re.compile(r'(?:\s+-?\d{6,})+\s*$')
 _CORP_SUFFIX_RE  = re.compile(r'\s+(INC|LLC|LTD|CORP|CO)\.?\s*$', re.I)
 _WHITESPACE_RE   = re.compile(r'\s+')
 
 
 def normalize_merchant(desc: str) -> str:
     s = desc.strip().upper()
-    # 1. Strip payment-processor prefixes (SQ *, PP*, AplPay, etc.)
+    # 1. Strip Chase's "Card Purchase MM/DD " prefix before anything cuts on the slash
+    s = _CARD_PURCHASE_PREFIX_RE.sub('', s)
+    # 2. Strip payment-processor prefixes (SQ *, PP*, AplPay, etc.)
     s = _PROCESSOR_PREFIX_RE.sub('', s)
-    # 2. Replace remaining asterisks with a space (OPENAI *CHATGPT → OPENAI CHATGPT)
+    s = _LEADING_PUNCT_RE.sub('', s)
+    # 3. Replace remaining asterisks with a space (OPENAI *CHATGPT → OPENAI CHATGPT)
     s = _ASTERISK_RE.sub(' ', s)
     # 3. Strip slash and everything after (collapses APPLE.COM/BILL variants)
     s = _SLASH_SUFFIX_RE.sub('', s)
     # 4. Strip store numbers, trailing transaction IDs, corporate suffixes
+    s = _ACH_META_RE.sub('', s)
     s = _STORE_NUM_RE.sub('', s)
     s = _TRAILING_NUM_RE.sub('', s)
     s = _CORP_SUFFIX_RE.sub('', s)
