@@ -15,7 +15,8 @@ from jose import JWTError, jwt
 from categorize import (
     normalize, match_rules, match_user_rules, categorize as run_llm,
     load_cache, save_cache, get_category_from_cache,
-    ALLOWED, CACHE_PATH, CONFIDENCE_THRESHOLD,
+    provisional_entry, is_provisional,
+    ALLOWED, CACHE_PATH, CONFIDENCE_THRESHOLD, LOCAL_MAX_CONFIDENCE,
 )
 from clean import clean_description
 import dedup
@@ -1117,7 +1118,18 @@ async def categorize_upload(
         key = normalize(t["desc"])
         if key in cache:
             cat = get_category_from_cache(cache[key])
-            results[t["id"]] = {"category": cat, "confidence": 1.0, "source": "cache"}
+            # A remembered guess is not a settled answer: it keeps the low
+            # confidence it was given so the row stays in the review queue,
+            # rather than arriving as though the user had confirmed it.
+            provisional = is_provisional(cache[key])
+            results[t["id"]] = {
+                "category":   cat,
+                "confidence": cache[key].get("confidence", LOCAL_MAX_CONFIDENCE) if provisional else 1.0,
+                # Its own source, not "llm": the model was not called here, and
+                # reporting otherwise would keep these counted as model calls
+                # forever — the exact number this change exists to drive down.
+                "source":     "cache_provisional" if provisional else "cache",
+            }
         else:
             # User rules run ahead of the built-in table on purpose: a user
             # rule exists because the categorizer produced the wrong answer,
@@ -1133,9 +1145,21 @@ async def categorize_upload(
                 llm_batch.append(t)
 
     if llm_batch:
+        by_id = {t["id"]: t for t in llm_batch}
+        dirty = False
         for r in run_llm(llm_batch):
             cat = r["category"] if r["category"] in ALLOWED else "Other"
             results[r["id"]] = {"category": cat, "confidence": r["confidence"], "source": "llm"}
+            # Remember it, provisionally. Without this the same description is
+            # re-asked on every upload — 39% of all model calls were repeats —
+            # and because the model is not deterministic those repeats came
+            # back with different categories for the same merchant.
+            src = by_id.get(r["id"])
+            if src:
+                cache[normalize(src["desc"])] = provisional_entry(cat, r["confidence"])
+                dirty = True
+        if dirty:
+            save_cache(CACHE_PATH, cache)
 
     transactions = []
     totals = {}
@@ -1154,7 +1178,11 @@ async def categorize_upload(
             "category": category,
             "confidence": r["confidence"],
             "source": "auto" if auto_transfer else r["source"],
-            "needs_review": not auto_transfer and r["source"] == "llm" and r["confidence"] < CONFIDENCE_THRESHOLD,
+            # A remembered guess is as unconfirmed as a fresh one — both wait
+            # in the review queue until the user settles them.
+            "needs_review": (not auto_transfer
+                             and r["source"] in ("llm", "cache_provisional")
+                             and r["confidence"] < CONFIDENCE_THRESHOLD),
         }
         if account_name:
             txn["account_name"] = account_name
@@ -1371,15 +1399,9 @@ def get_history_entry(upload_id: str, _: str = Depends(require_auth)):
     # before date extraction was added). Uses the statement label as the source.
     _apply_label_date_fallback(data["transactions"], data.get("label", ""))
 
-    # Re-apply cache so user corrections survive reloads.
-    # Skip auto-detected CC payments — those are never overridden by the cache.
-    cache = load_cache(CACHE_PATH)
-    for t in data["transactions"]:
-        if t.get("auto_transfer"):
-            continue
-        key = normalize(t.get("description", ""))
-        if key in cache:
-            t["category"] = get_category_from_cache(cache[key])
+    # Re-apply everything the user has decided, so corrections and rules
+    # survive reloads. Skips auto-detected CC payments.
+    apply_saved_categories(data["transactions"], load_cache(CACHE_PATH), load_user_rules())
 
     # Same rule as the dashboard applies, so a single upload's view can't
     # disagree with the totals it feeds.
@@ -1524,6 +1546,48 @@ def get_accuracy(_: str = Depends(require_auth)):
         load_cache(CACHE_PATH),
         load_user_rules(),
     )
+
+
+@app.get("/review-queue")
+def get_review_queue(_: str = Depends(require_auth)):
+    """
+    Every categorization the model produced that nobody has confirmed.
+
+    Grouped by description, because that is the unit a decision applies to:
+    confirming "TACO BELL" settles it everywhere, not just on the row you
+    happened to be looking at. Ungrouped, these 23 rows are scattered across
+    8 statements with no way to work through them — which is why only 8 of 73
+    descriptions were ever confirmed.
+    """
+    groups: dict[str, dict] = {}
+    for t in _load_all_transactions():
+        if not t.get("needs_review"):
+            continue
+        key = normalize(t.get("description", ""))
+        g = groups.setdefault(key, {
+            "key":         key,
+            "description": t.get("description", ""),
+            "category":    t.get("category"),
+            "confidence":  t.get("confidence"),
+            "count":       0,
+            "total":       0.0,
+            "accounts":    set(),
+            "last_seen":   None,
+        })
+        g["count"] += 1
+        g["total"] = round(g["total"] + float(t.get("amount", 0)), 2)
+        if t.get("account_name"):
+            g["accounts"].add(t["account_name"])
+        d = str(t.get("date") or "")
+        if d and (g["last_seen"] is None or d[-4:] + d[:5] > str(g["last_seen"])[-4:] + str(g["last_seen"])[:5]):
+            g["last_seen"] = d
+
+    out = []
+    for g in groups.values():
+        g["accounts"] = sorted(g["accounts"])
+        out.append(g)
+    out.sort(key=lambda g: (-g["count"], -abs(g["total"])))
+    return {"pending": out, "count": sum(g["count"] for g in out), "descriptions": len(out)}
 
 
 @app.get("/rules")
@@ -1811,6 +1875,34 @@ def _recurring_cache_valid(cached: dict, fingerprint: str) -> bool:
     except (KeyError, ValueError):
         return False
 
+def apply_saved_categories(txns: list[dict], cache: dict, user_rules: list) -> None:
+    """
+    Re-apply everything the user has decided, in the same order the upload
+    pipeline uses: exact corrections first, then their rules.
+
+    User rules belong here, not only in /categorize. They used to run at upload
+    time alone, so adding one quietly fixed future statements and left every
+    statement already imported wrong — the opposite of what the Categorizer
+    page promises when it says a rule "would cover 41 transactions".
+
+    A row answered from a provisional entry keeps its review flag: the category
+    is remembered so it stays consistent, but nobody has confirmed it yet.
+    """
+    for t in txns:
+        if t.get("auto_transfer"):
+            continue
+        key = normalize(t.get("description", ""))
+        if key in cache:
+            t["category"] = get_category_from_cache(cache[key])
+            t["needs_review"] = is_provisional(cache[key])
+            continue
+        cat = match_user_rules(t.get("description", ""), user_rules)
+        if cat:
+            t["category"] = cat
+            t["source"] = "user_rule"
+            t["needs_review"] = False
+
+
 def apply_cc_payment_rule(txns: list[dict]) -> int:
     """
     Re-classify credit-card payments as Transfers, at READ time.
@@ -1837,6 +1929,9 @@ def apply_cc_payment_rule(txns: list[dict]) -> int:
         if is_cc_payment(t.get("description", ""), t.get("account_type", ""), t.get("amount", 0)):
             t["category"] = "Transfers"
             t["auto_transfer"] = True
+            # Detected by rule, not guessed — there is nothing here for the
+            # user to confirm, so it must not sit in the review queue.
+            t["needs_review"] = False
             fixed += 1
     return fixed
 
@@ -1845,18 +1940,14 @@ def _load_all_transactions() -> list[dict]:
     """Load every history transaction with label-date fallback and cache corrections applied."""
     HISTORY_DIR.mkdir(exist_ok=True)
     cat_cache = load_cache(CACHE_PATH)
+    user_rules = load_user_rules()
     all_txns: list[dict] = []
     for path in HISTORY_DIR.glob("*.json"):
         with open(path) as f:
             data = json.load(f)
         txns = data["transactions"]
         _apply_label_date_fallback(txns, data.get("label", ""))
-        for t in txns:
-            if t.get("auto_transfer"):
-                continue
-            key = normalize(t.get("description", ""))
-            if key in cat_cache:
-                t["category"] = get_category_from_cache(cat_cache[key])
+        apply_saved_categories(txns, cat_cache, user_rules)
         # After the cache, so a stale cached category can't leave a card payment
         # counted as spending.
         apply_cc_payment_rule(txns)

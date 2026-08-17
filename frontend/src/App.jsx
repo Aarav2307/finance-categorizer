@@ -12,6 +12,7 @@ import RecurringCard from './components/RecurringCard'
 import AccountsView from './components/AccountsView'
 import MerchantsView from './components/MerchantsView'
 import AccuracyView from './components/AccuracyView'
+import ReviewQueue from './components/ReviewQueue'
 import MigrationView from './components/MigrationView'
 import SpendingTrends from './components/SpendingTrends'
 import DashboardView from './components/DashboardView'
@@ -36,6 +37,7 @@ export default function App() {
   const [uploadNotice, setUploadNotice] = useState(null)
   const [blockedUpload, setBlockedUpload] = useState(null)
   const [emptyStatement, setEmptyStatement] = useState(false)
+  const [reviewCount, setReviewCount] = useState(0)
   const [accounts, setAccounts] = useState([])
   const [orphanedUploads, setOrphanedUploads] = useState([])
   const [chartFilter, setChartFilter] = useState(null)
@@ -46,6 +48,7 @@ export default function App() {
     if (user) {
       fetchAccounts()
       fetchOrphanedUploads()
+      fetchReviewCount()
     }
   }, [])
 
@@ -80,6 +83,17 @@ export default function App() {
       const data = await res.json()
       setOrphanedUploads(data.uploads || [])
     } catch (_) {}
+  }
+
+  // Drives the count on the Review nav link. Unconfirmed guesses were only
+  // ever visible as a row tint inside an open statement, so they went
+  // unresolved; a number on the nav is what makes the queue findable.
+  async function fetchReviewCount() {
+    try {
+      const res = await apiFetch('/review-queue')
+      const data = await res.json()
+      setReviewCount(data.count || 0)
+    } catch (_) { /* a missing count must never block the dashboard */ }
   }
 
   async function saveAccount(name, type) {
@@ -389,6 +403,18 @@ export default function App() {
   )
 
   // ── Views ──────────────────────────────────────────────────────────────────
+  if (view === 'review') {
+    return (
+      <ReviewQueue
+        onBack={() => setView('dashboard')}
+        onUpload={() => setView('upload')}
+        onViewHistory={handleViewHistory}
+        userBadge={userBadge}
+        onResolved={setReviewCount}
+      />
+    )
+  }
+
   if (view === 'accuracy') {
     return (
       <AccuracyView
@@ -446,6 +472,8 @@ export default function App() {
         onViewAccounts={() => goToAccounts('dashboard')}
         onViewMerchants={() => setView('merchants')}
         onViewAccuracy={() => setView('accuracy')}
+        onViewReview={() => setView('review')}
+        reviewCount={reviewCount}
         userBadge={userBadge}
         migrationBanner={migrationBanner}
       />

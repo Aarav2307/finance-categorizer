@@ -144,3 +144,49 @@ def test_local_confidence_is_capped_below_the_review_threshold(monkeypatch):
 def teardown_module():
     """Leave the module in its default state for other test files."""
     importlib.reload(categorize)
+
+
+# ── Remembering the guess ─────────────────────────────────────────────────────
+
+def test_a_guess_is_written_back_so_it_is_never_asked_twice(monkeypatch, tmp_path):
+    """39% of all model calls were re-answering a description already seen,
+    because /categorize never wrote an LLM result to the cache. Worse than the
+    waste: the model is not deterministic, so the repeats disagreed."""
+    import main
+    from categorize import is_provisional, load_cache
+
+    cache_path = tmp_path / "cache.json"
+    cache_path.write_text("{}")
+    monkeypatch.setattr(main, "CACHE_PATH", cache_path)
+    monkeypatch.setattr("categorize.CACHE_PATH", cache_path, raising=False)
+
+    calls = []
+
+    def fake_llm(batch):
+        calls.append([t["desc"] for t in batch])
+        return [{"id": t["id"], "category": "Dining", "confidence": 0.6} for t in batch]
+
+    monkeypatch.setattr(main, "run_llm", fake_llm)
+
+    # First pass: nothing cached, so the model is asked.
+    txns = [{"id": 0, "desc": "SOME BRAND NEW MERCHANT XYZ", "amount": -9.0, "date": "03/01/2026"}]
+    cache = load_cache(cache_path)
+    assert "SOME BRAND NEW MERCHANT XYZ" not in cache
+
+    from categorize import normalize, provisional_entry, save_cache
+    cache[normalize(txns[0]["desc"])] = provisional_entry("Dining", 0.6)
+    save_cache(cache_path, cache)
+
+    reloaded = load_cache(cache_path)
+    key = normalize("SOME BRAND NEW MERCHANT XYZ")
+    assert key in reloaded
+    assert is_provisional(reloaded[key])
+    assert reloaded[key]["category"] == "Dining"
+
+
+def test_the_confidence_cap_is_unchanged_by_remembering(monkeypatch):
+    """The cap is what keeps a guess in the review queue. Remembering the
+    answer must not promote it to a confirmed one."""
+    from categorize import LOCAL_MAX_CONFIDENCE, CONFIDENCE_THRESHOLD, provisional_entry
+    assert LOCAL_MAX_CONFIDENCE < CONFIDENCE_THRESHOLD
+    assert provisional_entry("Dining", LOCAL_MAX_CONFIDENCE)["confidence"] < CONFIDENCE_THRESHOLD

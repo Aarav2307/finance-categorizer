@@ -366,25 +366,25 @@ def test_a_statement_full_of_unread_rows_is_still_refused(monkeypatch):
     assert r.json()["detail"]["error"] == "no_transactions"
 
 
-def test_uploads_in_the_same_second_do_not_overwrite_each_other(monkeypatch, tmp_path):
+def test_uploads_in_the_same_second_do_not_overwrite_each_other():
     """Upload IDs are second-resolution. Two statements saved back to back
     landed on the same filename and the second destroyed the first — silent
     data loss from the archive this app exists to keep."""
     import main
-    monkeypatch.setattr(main, "HISTORY_DIR", tmp_path)
     first  = main.save_to_history("Chase Jan 2026", [], [], "hash-a", True)
     second = main.save_to_history("Chase Mar 2026", [], [], "hash-b", True)
 
     assert first != second
-    labels = sorted(_json.loads(p.read_text())["label"] for p in tmp_path.glob("*.json"))
+    labels = sorted(_json.loads(p.read_text())["label"]
+                    for p in main.HISTORY_DIR.glob("*.json"))
     assert labels == ["Chase Jan 2026", "Chase Mar 2026"]
 
 
-def test_an_empty_month_is_filed_under_its_own_account(monkeypatch, tmp_path):
+def test_an_empty_month_is_filed_under_its_own_account():
     """An empty statement has no rows, and the account used to be read off the
     rows — so five empty Chase months were filed under the credit card that
     happened to sort next to them."""
     import main
-    monkeypatch.setattr(main, "HISTORY_DIR", tmp_path)
     uid = main.save_to_history("Chase Apr 2026", [], [], "h", True, "Chase")
-    assert _json.loads((tmp_path / f"{uid}.json").read_text())["account_name"] == "Chase"
+    saved = _json.loads((main.HISTORY_DIR / f"{uid}.json").read_text())
+    assert saved["account_name"] == "Chase"

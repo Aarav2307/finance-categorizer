@@ -33,6 +33,11 @@ export const CATEGORY_COLORS = {
   Other:              '#775a52',
 }
 
+// Every category the app recognises, derived from the palette above so the two
+// can never disagree. CacheEditor and TransactionTable still carry their own
+// copies; new code should use this one.
+export const CATEGORIES = Object.keys(CATEGORY_COLORS).sort()
+
 // Single source of truth for "this category, rendered as a pill" — every
 // category pill in the app (transaction table, chart legends) derives its
 // color from CATEGORY_COLORS through this, so a category can never render

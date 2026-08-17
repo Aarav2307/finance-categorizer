@@ -756,6 +756,23 @@ def get_category_from_cache(entry) -> str:
     return str(entry)
 
 
+# Marks a cached answer the model produced and nobody has confirmed. It is
+# remembered so the same description always gets the same category — asking
+# again returns a different answer often enough to matter, and one wire from
+# the same sender ended up Income one month and Transfers the next. Being
+# remembered is not the same as being trusted: rows answered from a
+# provisional entry stay flagged for review until confirmed.
+PROVISIONAL_SOURCE = "llm_provisional"
+
+
+def provisional_entry(category: str, confidence: float) -> dict:
+    return {"category": category, "source": PROVISIONAL_SOURCE, "confidence": confidence}
+
+
+def is_provisional(entry) -> bool:
+    return isinstance(entry, dict) and entry.get("source") == PROVISIONAL_SOURCE
+
+
 # ── Rule matching ─────────────────────────────────────────────────────────────
 
 def match_rules_key(key: str) -> str | None:

@@ -34,6 +34,8 @@ MIN_TRANSACTIONS_FOR_RULE = 2
 # correction (cache), the curated built-in table (rule), a rule the user
 # already added (user_rule), or the credit-card-payment detector (auto).
 # Notably absent is "llm" — an unconfirmed guess is the thing being fixed.
+# "cache_provisional" is deliberately absent alongside "llm": a remembered
+# guess is still a guess, and must not be able to veto a suggested rule.
 AUTHORITATIVE_SOURCES = frozenset({"cache", "rule", "user_rule", "auto"})
 
 

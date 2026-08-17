@@ -1969,3 +1969,45 @@ select option { background: var(--bg-elevated); color: var(--text-primary); }
 /* A month kept deliberately with no activity — muted, not alarming: it is a
    complete record of a quiet period, not a failed import. */
 .history-row-count.empty { color: var(--text-muted); font-style: italic; }
+
+/* Count on the Review nav link. An unconfirmed guess used to be visible only
+   as a row tint inside an open statement, so the queue was never findable. */
+.nav-count {
+  display: inline-block; margin-left: 0.35rem;
+  min-width: 1.15rem; padding: 0.05rem 0.3rem;
+  font-size: 0.68rem; font-weight: 700; line-height: 1.35;
+  text-align: center; border-radius: var(--radius-pill);
+  background: rgba(var(--yellow-rgb), 0.16); color: var(--yellow);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── Review queue ─────────────────────────────────────────────────────────── */
+.review-intro { margin-bottom: 0.25rem; }
+.review-list { display: flex; flex-direction: column; gap: 0.5rem; }
+.review-item {
+  display: flex; align-items: center; justify-content: space-between;
+  flex-wrap: wrap; gap: 0.6rem 1rem;
+  padding: 0.8rem 1rem;
+  background: var(--bg-surface);
+  border: 1px solid var(--border); border-radius: var(--radius-lg);
+}
+.review-item:hover { border-color: var(--border-hover); }
+.review-main { display: flex; flex-direction: column; gap: 0.25rem; min-width: 0; flex: 1 1 18rem; }
+.review-desc { color: var(--text-primary); font-weight: 500; font-size: 0.88rem; overflow-wrap: anywhere; }
+.review-meta {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem;
+  font-size: 0.76rem; color: var(--text-muted); font-variant-numeric: tabular-nums;
+}
+.review-count {
+  background: rgba(var(--accent-rgb), 0.09); color: var(--accent);
+  padding: 0.05rem 0.35rem; border-radius: var(--radius-sm); font-weight: 600;
+}
+.review-date, .review-acct { color: var(--text-muted); }
+.review-actions { display: flex; align-items: center; gap: 0.5rem; flex-shrink: 0; }
+.review-select {
+  font: inherit; font-size: 0.82rem;
+  padding: 0.3rem 0.5rem;
+  border: 1px solid var(--border); border-radius: var(--radius-md);
+  background: var(--bg-elevated); color: var(--text-primary);
+}
+.review-select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }

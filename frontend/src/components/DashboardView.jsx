@@ -129,7 +129,7 @@ function StatCard({ label, value, delta, lastLabel, type, delay = 0, selected = 
 
 // ── Main component ────────────────────────────────────────────────────────────
 
-export default function DashboardView({ onUpload, onViewHistory, onViewAccounts, onViewMerchants, onViewAccuracy, userBadge, migrationBanner }) {
+export default function DashboardView({ onUpload, onViewHistory, onViewAccounts, onViewMerchants, onViewAccuracy, onViewReview, reviewCount = 0, userBadge, migrationBanner }) {
   const [monthOffset, setMonthOffset] = useState(0)
   const [data, setData]       = useState(null)
   const [loading, setLoading] = useState(true)
@@ -162,6 +162,9 @@ export default function DashboardView({ onUpload, onViewHistory, onViewAccounts,
         <span className="dashboard-title">Finance</span>
         <div className="dashboard-nav-right">
           <button className="nav-link" onClick={onViewMerchants}>Merchants</button>
+          <button className="nav-link" onClick={onViewReview}>
+            Review{reviewCount > 0 && <span className="nav-count">{reviewCount}</span>}
+          </button>
           <button className="nav-link" onClick={onViewAccuracy}>Categorizer</button>
           <button className="nav-link" onClick={onViewAccounts}>Accounts</button>
           <button className="nav-link" onClick={onViewHistory}>History →</button>

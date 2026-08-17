@@ -14,6 +14,7 @@ An AI-powered personal finance tool that automatically categorizes bank transact
 - **Months with no activity are kept**, so the archive reads as a continuous run instead of showing a gap. Only stored when emptiness is *proven* — nothing in the text looks like a transaction, and the statement opened and closed on the same balance
 - Duplicate detection on upload — the same statement, or an overlapping statement period, won't double-count
 - **Merchants view** — spending grouped by merchant, with charges that are unusual *for that merchant* flagged inline and dismissable
+- **Review queue** — every category the model guessed at, grouped by merchant, with a count in the nav. Confirming or changing one settles that merchant everywhere it appears
 - **Categorizer report** — which tier categorized what, how often the model was wrong (a floor, not a rate — only mistakes you caught are counted), and one-click rules that fix repeated mistakes. Your rules run ahead of the built-in table; a saved correction for an exact description still beats both
 - Monthly spending charts with category breakdown
 - Credit card billing cycle support (configurable per card)
@@ -41,9 +42,16 @@ transactions. Tier 3 only sees descriptions the first two tiers couldn't match.
 | `none` | Skips tier 3. Unmatched transactions are marked `Other` and flagged for review. |
 
 Local results are deliberately capped below the review threshold, so every
-local-model guess lands in the review queue and gets confirmed once — after
+local-model guess lands in the **Review** queue and gets confirmed once — after
 which the cache answers for good. A 3B model reports high confidence even when
 it's wrong, so its self-assessment isn't trusted.
+
+A guess is *remembered* as soon as it's made, marked provisional, so the same
+description always gets the same category and is never asked about twice.
+Remembered is not the same as confirmed: provisional rows stay in the Review
+queue until you settle them. Without this the model was re-asked on every
+upload and, being non-deterministic, gave the same merchant different
+categories in different months.
 
 If the configured model is unreachable, the upload still succeeds: affected
 transactions are marked `Other` for review rather than failing the whole
