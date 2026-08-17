@@ -416,3 +416,61 @@ def test_april_recovers_the_rows_a_strict_parser_dropped():
     charges = round(-sum(t["amount"] for t in txns if t["amount"] < 0), 2)
     assert charges == 727.88
     assert round(charges - 617.97, 2) == 109.91
+
+
+# ── Rows that were being dropped silently ─────────────────────────────────────
+# Each of these came from a real statement that parsed "cleanly" while quietly
+# losing money. The balance chain is what caught every one.
+
+def test_sub_dollar_debit_without_a_leading_zero_is_parsed():
+    """UWCU prints amounts under a dollar as '.85-', not '0.85-'. Requiring a
+    digit before the point dropped those rows — eight real charges across six
+    statements, each vanishing from a file that otherwise looked fine."""
+    txns, warnings = _parse_text_statement(
+        "11/11 Balance Forward ----> 145.33\n"
+        "11/11 DEBITCARD 7884:PURCHASE CHARLOTTE NC .85- 144.48\n"
+    )
+    assert len(txns) == 1
+    assert txns[0]["amount"] == -0.85
+    assert warnings == []          # and the running balance now checks out
+
+
+def test_a_chase_page_break_marker_does_not_eat_the_next_row():
+    """Chase draws '*end*transaction detail' over the first row of the next
+    page, so pdfplumber interleaves them: the '1' of '10/20' ends up inside the
+    word 'transaction'. Stripping the footer as a literal took the date's first
+    digit with it and the row stopped parsing — a real $6.50 charge went
+    missing from a statement whose other 18 rows were fine."""
+    txns, warnings = _parse_text_statement(
+        "10/20 Balance Forward ----> 134.54\n"
+        "*end*transac1tion detail0/20 Card Purchase 10/20 Ianspizza.Com WI Card 0000 -6.50 128.04\n"
+    )
+    assert len(txns) == 1
+    assert txns[0]["amount"] == -6.50
+    assert "Ianspizza" in txns[0]["description"]
+    assert warnings == []
+
+
+def test_a_clean_page_break_marker_is_removed_entirely():
+    txns, _ = _parse_text_statement("*end*transaction detail\n")
+    assert txns == []
+
+
+def test_a_line_that_only_resembles_the_marker_is_left_alone():
+    from main import _strip_page_break_marker
+    assert _strip_page_break_marker("*end*something else detail") == "*end*something else detail"
+
+
+def test_an_unreadable_section_boundary_stops_checking_instead_of_misreporting():
+    """OCR turned a second account section's opening balance into '> -00'. The
+    chain used to carry the previous section's balance across the boundary and
+    report a $15.68 mismatch against the wrong account. The rows are fine; that
+    section simply can't be verified."""
+    txns, warnings = _parse_text_statement(
+        "06/30 Balance Forward ----> 15.68\n"
+        "07/11 Balance Forward -------------------------------------------- > -00\n"
+        "07/12 Web Branch:Deposit 100.00 100.00\n"
+    )
+    assert len(txns) == 1
+    assert txns[0]["amount"] == 100.00
+    assert warnings == []

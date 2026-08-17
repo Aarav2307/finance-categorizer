@@ -278,8 +278,12 @@ def _parse_table(table: list) -> list[dict]:
 # Group 4 (the trailing balance) is what makes reconciliation below possible —
 # both formats print a running balance on every line, so a misread digit
 # (OCR's most common failure mode) breaks the chain and is catchable.
+# The amount's whole-dollar part is optional: UWCU prints sub-dollar debits
+# without a leading zero (".85-", ".90-"), and requiring a digit there dropped
+# those rows silently — two real charges vanished from one statement while the
+# rest of it parsed cleanly. The balance that follows still requires digits.
 _TXN_LINE_RE = re.compile(
-    r'^(\d{2}/\d{2})\s+(.+?)\s+(-?[\d,]+\.\d{2}-?)\s+([\d,]+\.\d{2})\s*$'
+    r'^(\d{2}/\d{2})\s+(.+?)\s+(-?[\d,]*\.\d{2}-?)\s+([\d,]+\.\d{2})\s*$'
 )
 # Matches UWCU continuation lines: "MM/DD/YY MERCHANT NAME"
 # Distinguished from main lines because date is MM/DD/YY (8 chars) not MM/DD (5 chars).
@@ -289,6 +293,8 @@ _UWCU_CONT_RE = re.compile(r'^(\d{2}/\d{2}/\d{2})\s+(.+?)\s*$')
 # Seeds (and, on a second account section within one PDF, resets) the running
 # balance the reconciliation chain checks against.
 _BALANCE_FORWARD_RE = re.compile(r'Balance\s+Forward.*?([\d,]+\.\d{2})\s*$', re.IGNORECASE)
+# Same line when its amount is unreadable — still marks a section boundary.
+_BALANCE_FORWARD_ANY_RE = re.compile(r'Balance\s+Forward', re.IGNORECASE)
 
 _WF_MONTH_MAP: dict[str, int] = {
     'january': 1, 'february': 2, 'march': 3, 'april': 4, 'may': 5, 'june': 6,
@@ -366,6 +372,47 @@ def _stamp_year(md: str, stmt_end: Optional[tuple[int, int]]) -> str:
     return f"{md}/{year}"
 
 
+_PAGE_MARKER_SPAN_RE = re.compile(r'\*end\*(.*?)detail', re.IGNORECASE)
+_PAGE_MARKER_WORD = "transaction"
+
+
+def _strip_page_break_marker(line: str) -> str:
+    """
+    Remove Chase's "*end*transaction detail" page footer, keeping any real
+    transaction text tangled up in it.
+
+    The footer and the first row of the next page are drawn at the same
+    position, so pdfplumber interleaves them character by character:
+
+        *end*transac1tion detail0/20 Card Purchase 10/20 Ianspizza.Com ... -6.50 128.04
+
+    The "1" of "10/20" is sitting inside the word "transaction". Deleting the
+    footer as a literal substring would take the date's first digit with it,
+    and the line would no longer parse — which is how a real $6.50 charge went
+    missing from a statement that otherwise looked fine.
+
+    So the footer's own letters are consumed in order and everything else is
+    kept. If the span doesn't spell out the footer, the line is returned
+    untouched rather than guessed at.
+    """
+    m = _PAGE_MARKER_SPAN_RE.search(line)
+    if not m:
+        return line
+
+    kept: list[str] = []
+    i = 0
+    for ch in m.group(1):
+        if i < len(_PAGE_MARKER_WORD) and ch.lower() == _PAGE_MARKER_WORD[i]:
+            i += 1
+        elif not ch.isspace():
+            kept.append(ch)
+
+    if i != len(_PAGE_MARKER_WORD):
+        return line          # not the footer after all — leave it alone
+
+    return (line[:m.start()] + "".join(kept) + line[m.end():]).strip()
+
+
 def _parse_text_statement(text: str) -> tuple[list[dict], list[dict]]:
     """
     Parse text-based bank statements (UWCU and Chase text-extracted lines).
@@ -392,11 +439,21 @@ def _parse_text_statement(text: str) -> tuple[list[dict], list[dict]]:
     prev_balance: Optional[float] = None
 
     for line in lines:
-        line = line.rstrip()
+        line = _strip_page_break_marker(line.rstrip())
 
         bf = _BALANCE_FORWARD_RE.search(line)
         if bf:
             prev_balance = _parse_amount(bf.group(1))
+            continue
+
+        # A section boundary whose opening balance OCR mangled ("Balance
+        # Forward ---- > -00"). We know a new account section starts here, so
+        # carrying the previous section's balance forward would compare against
+        # the wrong account and report a mismatch that isn't real — one
+        # statement was flagged $15.68 out on exactly this. Reset to unknown
+        # instead: the rows still parse, that section just goes unchecked.
+        if _BALANCE_FORWARD_ANY_RE.search(line):
+            prev_balance = None
             continue
 
         cont = _UWCU_CONT_RE.match(line)
