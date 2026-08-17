@@ -216,6 +216,26 @@ _NON_RECURRING_PREFIXES: frozenset[str] = frozenset({
     'LYFT',
 })
 
+# Tuition and similar per-term billing. Matched anywhere in the key, not just
+# at the start, because banks bury the word mid-descriptor
+# ("UWMSNBURSAROFFC").
+#
+# Blocked because any cadence inferred from tuition is an artifact of when the
+# installments happened to fall. Six real payments produced gaps of 39, 21, 112
+# and 17 days — a median of 30, which the engine read as "monthly $9,631.82"
+# and then reported as having stopped. Every part of that is misleading: it is
+# not monthly, $9,631.82 is not a recurring monthly cost, and it did not stop,
+# it is between terms.
+#
+# This has to be a name match rather than a statistical one. The obvious test —
+# rejecting a pattern whose worst gap dwarfs its median — cannot separate them:
+# tuition's worst gap is 3.7x its median and Hulu's is 3.1x, and Hulu is a
+# genuine monthly subscription the engine deliberately keeps across a pause.
+_NON_RECURRING_TERMS: frozenset[str] = frozenset({
+    'BURSAR',
+    'TUITION',
+})
+
 # Keys that match a blocked prefix but are legitimate subscriptions
 _RECURRING_EXCEPTIONS: frozenset[str] = frozenset({
     'AMAZON PRIME',
@@ -226,6 +246,8 @@ def _is_blocked(merchant_key: str) -> bool:
     k = merchant_key.upper()
     if k in _RECURRING_EXCEPTIONS:
         return False
+    if any(term in k for term in _NON_RECURRING_TERMS):
+        return True
     return any(k.startswith(p) for p in _NON_RECURRING_PREFIXES)
 
 

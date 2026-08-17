@@ -53,7 +53,9 @@ RECURRING_CACHE_TTL  = 3600  # seconds
 # 3: merchant normalisation fixes (Chase "Card Purchase MM/DD" prefix, leftover
 #    ACH punctuation, repeated trailing account numbers) — these change which
 #    transactions group together, so older cached patterns are wrong.
-RECURRING_ALGO_VERSION = 3
+# 4: tuition blocked from recurring detection, so cached patterns still holding
+#    a "monthly $9,631.82" bursar entry must be discarded.
+RECURRING_ALGO_VERSION = 4
 
 app = FastAPI()
 

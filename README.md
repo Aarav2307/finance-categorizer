@@ -9,7 +9,7 @@ An AI-powered personal finance tool that automatically categorizes bank transact
 - Automatic categorization via a 3-tier pipeline: cache → regex rules → local LLM
 - Supports CSV and PDF uploads from UWCU (bank **and credit card**), AMEX, Chase, and Wells Fargo — including scanned statements (OCR fallback)
 - **Every parse is proven complete.** Statements print their own totals, so a parse is checked arithmetically against them and an upload that doesn't add up is refused rather than silently saved
-- Recurring subscription and bill detection, including **lapsed subscriptions** (cancelled, or a payment that failed quietly) and **price increases**
+- Recurring subscription and bill detection, including **lapsed subscriptions** (cancelled, or a payment that failed quietly) and **price increases**. Tuition and other per-term billing is deliberately excluded — its installments imply a cadence it doesn't really have
 - **Settle Up** — peer transfers (Zelle) are not treated as income; money friends send back reduces what you actually spent, and large transfers are surfaced for you to classify rather than guessed at
 - **Months with no activity are kept**, so the archive reads as a continuous run instead of showing a gap. Only stored when emptiness is *proven* — nothing in the text looks like a transaction, and the statement opened and closed on the same balance
 - Duplicate detection on upload — the same statement, or an overlapping statement period, won't double-count

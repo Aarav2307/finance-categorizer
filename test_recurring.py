@@ -444,3 +444,48 @@ def test_apple_slash_variants_still_collapse():
     assert (normalize_merchant("AplPay APPLE.COM/BILL")
             == normalize_merchant("AplPay APPLE.COM/BILINTERNET CHARGE")
             == "APPLE.COM")
+
+
+# ── Tuition is not a subscription ─────────────────────────────────────────────
+
+def test_tuition_does_not_become_a_monthly_subscription():
+    """Six real bursar payments fell 39, 21, 112 and 17 days apart — a median
+    of 30, which the engine read as "monthly $9,631.82" and then reported as
+    having stopped. It is not monthly, that is not a recurring monthly cost,
+    and it did not stop; it is between terms."""
+    from datetime import date
+    txns = [
+        {"description": "ACH:UWMSNBURSAROFFC -6082659738", "amount": -9558.49,
+         "date": "09/05/2025", "category": "Education"},
+        {"description": "ACH:UWMSNBURSAROFFC -6082659738", "amount": -9558.49,
+         "date": "10/14/2025", "category": "Education"},
+        {"description": "ACH:UWMSNBURSAROFFC -6082659738", "amount": -9779.40,
+         "date": "11/04/2025", "category": "Education"},
+        {"description": "ACH:UWMSNBURSAROFFC -6082659738", "amount": -9631.82,
+         "date": "02/24/2026", "category": "Education"},
+        {"description": "ACH:UWMSNBURSAROFFC -6082659738", "amount": -9631.82,
+         "date": "03/13/2026", "category": "Education"},
+    ]
+    assert detect_recurring(txns, reference_date=date(2026, 8, 17)) == []
+
+
+def test_the_term_is_matched_mid_descriptor():
+    """Banks bury it: the normalised key is 'UWMSNBURSAROFFC', so a
+    start-of-string match would never reach it."""
+    from recurring import _is_blocked
+    assert _is_blocked("UWMSNBURSAROFFC")
+    assert _is_blocked(normalize_merchant("ACH:UWMSNBURSAROFFC -6082659738"))
+
+
+def test_a_paused_subscription_is_still_kept():
+    """The guard on the fix. Hulu ran monthly, paused, and resumed — its worst
+    gap is 3.1x its median where tuition's is 3.7x, so no statistical rule
+    could separate them. Blocking by name must not cost us Hulu."""
+    from datetime import date
+    txns = [
+        {"description": "HLU*HULUPLUS HULU.COM/BILL", "amount": -2.19,
+         "date": d, "category": "Subscriptions"}
+        for d in ["09/12/2025", "10/12/2025", "11/12/2025", "01/15/2026", "02/15/2026"]
+    ]
+    patterns = detect_recurring(txns, reference_date=date(2026, 3, 1))
+    assert [p["frequency"] for p in patterns] == ["monthly"]
