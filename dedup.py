@@ -84,12 +84,25 @@ def _common_prefix_len(a: str, b: str) -> int:
     return i
 
 
+# Chase writes the posting date into every descriptor: "Card Purchase 10/18
+# Chipotle …". That is 20 characters of boilerplate shared by every Chase row
+# on a given day, which alone clears the common-prefix bar — so a Chipotle and
+# a Taco Bell charged the same amount on the same date were being called the
+# same transaction. It is bank formatting, not identity, so it goes before the
+# comparison.
+_BANK_DATE_PREFIX_RE = re.compile(r'^CARD\s+PURCHASE\s+\d{1,2}/\d{1,2}\s+')
+
+
+def _comparable(t: dict) -> str:
+    return _BANK_DATE_PREFIX_RE.sub('', normalize(_desc_of(t)))
+
+
 def same_transaction(a: dict, b: dict) -> bool:
     """
     True when two transactions in the same (date, amount) bucket describe the
     same real-world payment.
     """
-    na, nb = normalize(_desc_of(a)), normalize(_desc_of(b))
+    na, nb = _comparable(a), _comparable(b)
     if na == nb:
         return True
     return _common_prefix_len(na, nb) >= _MIN_COMMON_PREFIX

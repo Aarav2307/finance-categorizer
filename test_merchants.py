@@ -160,6 +160,6 @@ def test_display_name_is_the_descriptor_the_user_would_recognize():
     statement line it came from."""
     txns = (_txns("AplPay APPLE.COM/BILINTERNET CHARGE", [2.99] * 3, category="Subscriptions")
             + _txns("APPLE.COM/BILL", [2.99], category="Subscriptions"))
-    m = _merchant(merchants.summarize(txns), "APPLE.COM")
+    m = _merchant(merchants.summarize(txns), "APPLE")
     assert m["display_name"] == "AplPay APPLE.COM/BILINTERNET CHARGE"
     assert m["count"] == 4          # both descriptors grouped as one merchant

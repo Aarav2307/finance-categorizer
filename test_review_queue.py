@@ -64,7 +64,7 @@ def test_user_rules_now_fix_existing_history():
     what the Categorizer page promises when it says a rule would cover N
     transactions."""
     txns = [_txn("Web Branch:TFR TO SV 000000101", "Transport")]
-    main.apply_saved_categories(txns, {}, [{"pattern": "TFR TO", "category": "Transfers"}])
+    main.apply_saved_categories(txns, {}, [{"pattern": "TRANSFER TO", "category": "Transfers"}])
     assert txns[0]["category"] == "Transfers"
     assert txns[0]["needs_review"] is False
 
@@ -75,8 +75,8 @@ def test_an_exact_correction_outranks_a_rule():
     txns = [_txn("Web Branch:TFR TO SV 000000101", "Transport")]
     main.apply_saved_categories(
         txns,
-        {"TFR TO": {"category": "Housing", "source": "user_correction"}},
-        [{"pattern": "TFR TO", "category": "Transfers"}],
+        {"TRANSFER TO SAVINGS": {"category": "Housing", "source": "user_correction"}},
+        [{"pattern": "TRANSFER TO", "category": "Transfers"}],
     )
     assert txns[0]["category"] == "Housing"
 

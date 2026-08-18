@@ -23,9 +23,9 @@ def _correction(key, predicted, corrected, source="llm", origin="logged"):
 # ── match_user_rules ──────────────────────────────────────────────────────────
 
 def test_a_rule_matches_every_variant_of_a_descriptor():
-    """The point of a rule over a cache entry: normalize() strips the account
-    number, so one pattern covers descriptors the cache would key separately."""
-    rules = [{"pattern": "TFR TO", "category": "Transfers"}]
+    """The point of a rule over a cache entry: merchant_key() resolves the
+    descriptor, so one pattern covers variants the raw text keys separately."""
+    rules = [{"pattern": "TRANSFER TO", "category": "Transfers"}]
     for desc in ["Web Branch:TFR TO SV 000000101", "Web Branch:TFR TO CK 000000102"]:
         assert match_user_rules(desc, rules) == "Transfers"
 
@@ -54,8 +54,9 @@ def test_no_rules_means_no_match():
 def test_suggests_a_rule_that_would_fix_repeated_mistakes():
     txns = ([_txn("Web Branch:TFR TO SV 000000101", "Transfers", "cache")] * 6
             + [_txn("Web Branch:TFR TO SV 000000101", "Transport", "llm")] * 2)
-    out = accuracy.suggest_rules(txns, [_correction("TFR TO", "Transport", "Transfers")], {})
-    assert [s["pattern"] for s in out] == ["TFR TO"]
+    out = accuracy.suggest_rules(
+        txns, [_correction("TRANSFER TO SAVINGS", "Transport", "Transfers")], {})
+    assert [s["pattern"] for s in out] == ["TRANSFER TO"]
     assert out[0]["category"] == "Transfers"
     assert out[0]["transactions"] == 8
 
@@ -95,7 +96,7 @@ def test_never_suggests_a_rule_that_would_overrule_a_settled_row():
     matches 'ACH:VENMO -PAYMENT'. Those are settled as Transfers by the
     built-in Venmo rule, so the suggestion must be withheld entirely."""
     txns = ([_txn("PAYMENT - THANK YOU", "Credit Card Bill", "cache")] * 3
-            + [_txn("ACH:VENMO -PAYMENT", "Transfers", "rule")] * 8)
+            + [_txn("PAYMENT SOMETHING ELSE", "Transfers", "rule")] * 8)
     out = accuracy.suggest_rules(
         txns, [_correction("PAYMENT - THANK YOU", "Transfers", "Credit Card Bill")], {})
     assert out == []

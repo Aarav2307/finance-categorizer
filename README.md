@@ -96,6 +96,31 @@ OLLAMA_HOST=http://localhost:11434
 ANTHROPIC_API_KEY=...       # only needed when LLM_PROVIDER=anthropic
 ```
 
+## One merchant identity
+
+`clean.py` resolves a raw descriptor once, and everything downstream uses that
+answer: the display name you see, the cache key your corrections are stored
+under, the grouping behind Merchants and Recurring. They cannot drift apart,
+so **correcting a merchant fixes every variant of it** — past statements and
+future ones.
+
+That was not true before: the cache keyed on the raw-ish descriptor, so one
+Chipotle was six separate entries and one vending company was seventeen.
+Correcting a merchant fixed one variant and the rest went back to the model.
+
+Two things deliberately do *not* collapse:
+
+- **Pass-through processors.** `PAYPAL *WALGREEN CO` is Walgreens, not PayPal —
+  otherwise a pharmacy, a subscription and a peer payment share one category.
+  Same for buy-now-pay-later: "Pay in 4 — Coach USA" is financing, not a bus fare.
+- **Descriptors naming no merchant.** `POS 7884:PURCHASE 03/10/26` is five
+  different purchases sharing one string, so it gets no key and no cached
+  answer; those rows go to Review instead.
+
+Deduplication deliberately keeps the older, stricter comparison — it asks "is
+this literally the same transaction", where extra collapsing would make two
+different merchants at the same date and amount look like one row.
+
 ## How a statement is read, and how you know it's right
 
 Text comes from the PDF's text layer, or via OCR when the statement is a scanned

@@ -37,7 +37,8 @@ import statistics
 from collections import defaultdict
 from typing import Iterable, Optional
 
-from recurring import _is_blocked, normalize_merchant
+from clean import merchant_key
+from recurring import _is_blocked
 
 # A charge must clear BOTH of these to be unusual: twice the usual amount and
 # at least $20 more than it. Either alone flags noise — see the module docstring.
@@ -60,7 +61,7 @@ EXCLUDED_CATEGORIES = frozenset({'Transfers', 'Zelle', 'Credit Card Bill', 'Inco
 _INTERNAL_TRANSFER_RE = re.compile(r'\bTFR\s+(?:TO|FROM)\s+(?:SV|CK)\b', re.I)
 
 
-def anomaly_key(txn: dict, merchant_key: str, occurrence: int = 0) -> str:
+def anomaly_key(txn: dict, key: str, occurrence: int = 0) -> str:
     """
     Stable identity for one flagged charge, so a dismissal survives re-uploads
     and re-categorization. Same shape as settle.txn_key, including the
@@ -68,7 +69,7 @@ def anomaly_key(txn: dict, merchant_key: str, occurrence: int = 0) -> str:
     twice in a day, and without it one of them silently inherits the other's
     dismissal.
     """
-    base = f"{txn.get('date')}|{round(abs(float(txn.get('amount', 0))), 2)}|{merchant_key}"
+    base = f"{txn.get('date')}|{round(abs(float(txn.get('amount', 0))), 2)}|{key}"
     return base if occurrence == 0 else f"{base}#{occurrence}"
 
 
@@ -135,7 +136,7 @@ def summarize(
 
     groups: dict[str, list[dict]] = defaultdict(list)
     for t in _spend_rows(transactions):
-        key = normalize_merchant(t.get('description', ''))
+        key = merchant_key(t.get('description', ''))
         if key:
             groups[key].append(t)
 

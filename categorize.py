@@ -798,16 +798,21 @@ def match_user_rules(desc: str, rules: list[dict]) -> str | None:
     """
     Rules the user added from the categorizer report.
 
-    Patterns are literal fragments of an already-normalised description, not
-    user-authored regex — normalize() has stripped account numbers, processor
-    prefixes and store IDs long before we get here, so "TFR TO" is enough to
-    match every "Web Branch:TFR TO SV 0897…" variant. Escaping them means a
-    stored pattern can never be a runaway expression.
+    Patterns are literal fragments of a resolved merchant name, not
+    user-authored regex — merchant_key() has already stripped account numbers,
+    processor prefixes and store IDs, so "TRANSFER TO" matches every
+    "Web Branch:TFR TO SV 0897…" variant. Escaping them means a stored pattern
+    can never be a runaway expression.
+
+    Keyed the same way as the cache on purpose: a rule and a correction have to
+    be talking about the same merchant, or the Categorizer page's "would cover
+    N transactions" is measuring something the rule won't actually match.
 
     A malformed entry is skipped rather than raised: one bad rule must not be
     able to stop the whole upload from categorizing.
     """
-    return match_user_rules_key(normalize(desc), rules)
+    from clean import merchant_key
+    return match_user_rules_key(merchant_key(desc) or "", rules)
 
 
 def match_user_rules_key(key: str, rules: list[dict]) -> str | None:

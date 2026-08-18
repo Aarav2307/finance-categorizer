@@ -23,8 +23,9 @@ changing their mind months later. Both are counted, separately.
 from collections import Counter, defaultdict
 
 from categorize import (
-    match_rules_key, match_user_rules, match_user_rules_key, normalize,
+    match_rules_key, match_user_rules, match_user_rules_key,
 )
+from clean import merchant_key
 
 # A rule earns its place by covering more than the one transaction that
 # prompted it — otherwise a cache entry already does the job.
@@ -54,7 +55,7 @@ def redundant_llm_calls(transactions) -> dict:
     a product decision rather than a reporting one.
     """
     rows = _llm_rows(transactions)
-    keys = Counter(normalize(t.get("description", "")) for t in rows)
+    keys = Counter(merchant_key(t.get("description", "")) for t in rows)
     repeated = {k: n for k, n in keys.items() if n > 1}
     return {
         "calls":          len(rows),
@@ -146,7 +147,7 @@ def suggest_rules(transactions, corrections, cache, user_rules=None) -> list[dic
         if conflicts or len(matched) < MIN_TRANSACTIONS_FOR_RULE:
             continue
 
-        keys = {normalize(t.get("description", "")) for t in matched}
+        keys = {merchant_key(t.get("description", "")) for t in matched}
         suggestions.append({
             "pattern":       stem,
             "category":      category,
@@ -171,7 +172,7 @@ def summarize(transactions, corrections, cache, user_rules=None) -> dict:
     # would mix units and understate the rate — the categorizer gets exactly
     # one chance to be wrong about each description, not one per row.
     llm_keys = {
-        normalize(t.get("description", ""))
+        merchant_key(t.get("description", ""))
         for t in transactions if t.get("source") == "llm"
     }
     llm_total = len(llm_keys)

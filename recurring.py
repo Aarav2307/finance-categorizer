@@ -11,6 +11,8 @@ from collections import defaultdict
 from datetime import date, timedelta
 from typing import Optional
 
+from clean import merchant_key
+
 
 # ── Merchant normalisation ────────────────────────────────────────────────────
 
@@ -242,8 +244,8 @@ _RECURRING_EXCEPTIONS: frozenset[str] = frozenset({
     'AMZN PRIME',
 })
 
-def _is_blocked(merchant_key: str) -> bool:
-    k = merchant_key.upper()
+def _is_blocked(key: str) -> bool:
+    k = (key or '').upper()
     if k in _RECURRING_EXCEPTIONS:
         return False
     if any(term in k for term in _NON_RECURRING_TERMS):
@@ -383,7 +385,9 @@ def detect_recurring(
     for t in transactions:
         if t.get('category') in _EXCLUDED_CATEGORIES:
             continue
-        key = normalize_merchant(t.get('description', ''))
+        # One identity shared with the cache and the merchants view, so all
+        # three agree on what counts as the same merchant.
+        key = merchant_key(t.get('description', ''))
         if not key:
             continue
         d = _parse_date(t.get('date'), reference_date)
@@ -399,8 +403,8 @@ def detect_recurring(
     classified: set[str] = set()
 
     # ── Pass 1: regular interval detection (weekly / monthly / annual) ────────
-    for merchant_key, entries in groups.items():
-        if _is_blocked(merchant_key):
+    for mkey, entries in groups.items():
+        if _is_blocked(mkey):
             continue
         # Split entries into amount tiers before interval analysis so that a
         # merchant with two distinct price points (e.g. APPLE.COM $2.99 and
@@ -474,7 +478,7 @@ def detect_recurring(
             display_name = max(desc_counts, key=desc_counts.__getitem__)
 
             qualified.append({
-                'merchant_key':    merchant_key,
+                'merchant_key':    mkey,
                 'display_name':    display_name,
                 'type':            tier_type,
                 'frequency':       freq,
@@ -492,7 +496,7 @@ def detect_recurring(
         if not qualified:
             continue
 
-        classified.add(merchant_key)
+        classified.add(mkey)
 
         # When multiple tiers both qualify, disambiguate display names with amounts
         if len(qualified) > 1:
@@ -502,10 +506,10 @@ def detect_recurring(
         patterns.extend(qualified)
 
     # ── Pass 2: frequent tier (5+ occurrences, no consistent interval) ────────
-    for merchant_key, entries in groups.items():
-        if _is_blocked(merchant_key):
+    for mkey, entries in groups.items():
+        if _is_blocked(mkey):
             continue
-        if merchant_key in classified:
+        if mkey in classified:
             continue
         if len(entries) < _FREQUENT_MIN:
             continue
@@ -531,7 +535,7 @@ def detect_recurring(
         is_lapsed = bool(typical_gap) and days_since_last > typical_gap * _FREQUENT_LAPSE_FACTOR
 
         patterns.append({
-            'merchant_key':    merchant_key,
+            'merchant_key':    mkey,
             'display_name':    display_name,
             'type':            'frequent',
             'frequency':       'frequent',

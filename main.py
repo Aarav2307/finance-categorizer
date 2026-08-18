@@ -18,7 +18,7 @@ from categorize import (
     provisional_entry, is_provisional,
     ALLOWED, CACHE_PATH, CONFIDENCE_THRESHOLD, LOCAL_MAX_CONFIDENCE,
 )
-from clean import clean_description
+from clean import clean_description, merchant_key
 import dedup
 import settle
 import ocr
@@ -1115,8 +1115,8 @@ async def categorize_upload(
     llm_batch = []
 
     for t in txns:
-        key = normalize(t["desc"])
-        if key in cache:
+        key = merchant_key(t["desc"])
+        if key and key in cache:
             cat = get_category_from_cache(cache[key])
             # A remembered guess is not a settled answer: it keeps the low
             # confidence it was given so the row stays in the review queue,
@@ -1156,8 +1156,12 @@ async def categorize_upload(
             # back with different categories for the same merchant.
             src = by_id.get(r["id"])
             if src:
-                cache[normalize(src["desc"])] = provisional_entry(cat, r["confidence"])
-                dirty = True
+                mkey = merchant_key(src["desc"])
+                # No key means the descriptor named no merchant, so there is
+                # nothing a remembered answer could correctly speak for.
+                if mkey:
+                    cache[mkey] = provisional_entry(cat, r["confidence"])
+                    dirty = True
         if dirty:
             save_cache(CACHE_PATH, cache)
 
@@ -1243,7 +1247,9 @@ def save_review(payload: ReviewPayload, _: str = Depends(require_auth)):
     if payload.category not in ALLOWED:
         raise HTTPException(400, f"Category must be one of: {', '.join(sorted(ALLOWED))}")
     cache = load_cache(CACHE_PATH)
-    key = normalize(payload.description)
+    key = merchant_key(payload.description)
+    if not key:
+        raise HTTPException(400, "That description doesn't name a merchant, so it can't be saved as a rule.")
     cache[key] = payload.category
     save_cache(CACHE_PATH, cache)
     return {"status": "saved", "key": key, "category": payload.category}
@@ -1276,7 +1282,9 @@ def save_correction(payload: CorrectPayload, _: str = Depends(require_auth)):
     if payload.category not in ALLOWED:
         raise HTTPException(400, f"Category must be one of: {', '.join(sorted(ALLOWED))}")
     cache = load_cache(CACHE_PATH)
-    key = normalize(payload.description)
+    key = merchant_key(payload.description)
+    if not key:
+        raise HTTPException(400, "That description doesn't name a merchant, so a correction can't be remembered for it.")
     cache[key] = {"category": payload.category, "source": "user_correction", "confidence": 1.0}
     save_cache(CACHE_PATH, cache)
 
@@ -1563,7 +1571,9 @@ def get_review_queue(_: str = Depends(require_auth)):
     for t in _load_all_transactions():
         if not t.get("needs_review"):
             continue
-        key = normalize(t.get("description", ""))
+        # Rows with no identifiable merchant group under their raw text: they
+        # can't share an answer, so each stays its own decision.
+        key = merchant_key(t.get("description", "")) or t.get("description", "")
         g = groups.setdefault(key, {
             "key":         key,
             "description": t.get("description", ""),
@@ -1891,8 +1901,8 @@ def apply_saved_categories(txns: list[dict], cache: dict, user_rules: list) -> N
     for t in txns:
         if t.get("auto_transfer"):
             continue
-        key = normalize(t.get("description", ""))
-        if key in cache:
+        key = merchant_key(t.get("description", ""))
+        if key and key in cache:
             t["category"] = get_category_from_cache(cache[key])
             t["needs_review"] = is_provisional(cache[key])
             continue

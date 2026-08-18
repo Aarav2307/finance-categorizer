@@ -1,8 +1,26 @@
 """
-Display-name cleaning for raw bank transaction descriptions.
+Merchant identity for raw bank transaction descriptions.
 
-clean_description(raw) is the only public entry point.
-Raw descriptions are never modified — this produces display-only names.
+Two public entry points, sharing one resolution so they cannot disagree:
+
+    clean_description(raw) -> str          what the user sees
+    merchant_key(raw)      -> str | None   what the app remembers
+
+Raw descriptions are never modified.
+
+── Why these are the same function underneath ────────────────────────────────
+
+They used to be different, and the cache used the weaker one. A single Chipotle
+was six separate cache keys — "CHIPOTLE 0312MADISON", "CARD PURCHASE 10/18
+CHIPOTLE 0312 MADISON WI Card 0000", and four more — so correcting it fixed one
+of six and the rest kept going back to the model. Across the real data, 37
+merchants were split this way and 15 ended up filed under conflicting
+categories. Deriving the key from the same resolution as the display name means
+what you see is what gets remembered.
+
+merchant_key returns None when a descriptor names no merchant, which is not the
+same as an empty string: such a row can never be cached, because there is
+nothing there to identify.
 """
 
 import re
@@ -17,6 +35,8 @@ KNOWN_MERCHANTS: dict[str, str] = {
     "7 ELEVEN":       "7-Eleven",
     "OPENAI":         "ChatGPT",
     "APPLE.COM/BIL":  "Apple",
+    "AMAZON PRIME":   "Amazon Prime",
+    "AMZN PRIME":     "Amazon Prime",
     "AMAZON":         "Amazon",
     "AMZN":           "Amazon",
     "NORTH FACE":     "The North Face",
@@ -50,7 +70,6 @@ KNOWN_MERCHANTS: dict[str, str] = {
     "NIKE":           "Nike",
     "LYFT":           "Lyft",
     "INSTACART":      "Instacart",
-    "PAYPAL":         "PayPal",
     "TARGET":         "Target",
     "WALMART":        "Walmart",
     "WHOLEFDS":       "Whole Foods",
@@ -87,6 +106,31 @@ _CITIES_PAT = (
 )
 
 
+# Buy-now-pay-later providers. The transaction is the financing arrangement,
+# so it is identified by that rather than by the merchant it happens to name.
+_FINANCING_RE = re.compile(r'PAY\s*IN\s*4|AFTERPAY|KLARNA|AFFIRM|SEZZLE|ZIP\s*PAY', re.IGNORECASE)
+
+_PAYPAL_PREFIX_RE = re.compile(r'^(?:ACH\s*:?\s*)?PAYPAL\s*\*?\s*', re.IGNORECASE)
+
+# Descriptors that name no merchant at all — the bank recorded only that a card
+# was used, with a timestamp: "POS 7884:PURCHASE 03/10/26 16:15". Five different
+# purchases share one such string, so it cannot identify a merchant and must
+# never become a cache key answering for all of them.
+_OPAQUE_RE = re.compile(
+    r'^(?:POS|DEBITCARD|CHECKCARD)\s*\d*\s*:?\s*PURCHASE(?:\s+[\d/:.\s-]*)?$',
+    re.IGNORECASE,
+)
+
+# "-INST XFER", "-PURCHASE", bare digits: whatever is left after stripping a
+# processor prefix, when it names no one.
+_NO_MERCHANT_RE = re.compile(r'^[\W\d_]*(?:INST\s*XFER|PURCHASE|TRANSFER|PMT|PAYMENT)?[\W\d_]*$',
+                             re.IGNORECASE)
+
+
+def _has_merchant_name(s: str) -> bool:
+    return not _NO_MERCHANT_RE.match(s.strip())
+
+
 def _remove_middle_initials(name: str) -> str:
     """Strip single-letter tokens (middle initials) from a name string."""
     tokens = name.upper().split()
@@ -95,6 +139,28 @@ def _remove_middle_initials(name: str) -> str:
 
 def clean_description(raw: str) -> str:
     upper = raw.upper()
+
+    # ── Layer 0: pass-through processors ──────────────────────────────────────
+    # PayPal is a way of paying, not who was paid. Left in the merchant
+    # dictionary it swallowed the real merchant: PAYPAL *SONYLIV (a
+    # subscription), PAYPAL *WALGREEN CO (a pharmacy), PAYPAL *SHARMANIK22 (a
+    # person) and ACH:PAYPAL -INST XFER (a transfer) all displayed as "PayPal"
+    # and shared one category. Strip it and use whoever follows; fall back to
+    # "PayPal" only when nothing meaningful does, which is the bare-transfer
+    # case.
+    stripped = _PAYPAL_PREFIX_RE.sub('', raw).strip(' -–—*')
+    if stripped and stripped.upper() != raw.upper() and _has_merchant_name(stripped):
+        return clean_description(stripped)
+    if _PAYPAL_PREFIX_RE.search(raw):
+        return "PayPal"
+
+    # Buy-now-pay-later financing names the merchant it paid, but the
+    # transaction is the financing, not a purchase there. "PAY IN 4 DEPOSIT -
+    # COACH USA" is money arriving, and letting it resolve to Coach USA put its
+    # Transfers category in charge of four real bus fares.
+    if _FINANCING_RE.search(upper):
+        m = _FINANCING_RE.search(upper)
+        return m.group(0).title().replace('Pay In 4', 'Pay in 4')
 
     # ── Layer 1: known merchant dictionary ────────────────────────────────────
     for key in _KNOWN_KEYS:
@@ -128,6 +194,10 @@ def clean_description(raw: str) -> str:
         return "Transfer to Checking's"
     if re.match(r'Web Branch:Tfr From Sv', raw, re.IGNORECASE):
         return "Transfer from Savings"
+    # The fourth direction was missing, so transfers to savings fell through to
+    # generic cleaning and keyed differently from the other three.
+    if re.match(r'Web Branch:Tfr To Sv', raw, re.IGNORECASE):
+        return "Transfer to Savings"
     if re.match(r'Ach:University Of Wi', raw, re.IGNORECASE):
         return "Paycheck"
     if re.match(r'Ach:Venmo', raw, re.IGNORECASE):
@@ -169,6 +239,7 @@ def clean_description(raw: str) -> str:
     s = re.sub(r'^Web Branch:', '', raw, flags=re.IGNORECASE).strip()
 
     # Step 1 — strip payment-method prefixes at the start
+    s = re.sub(r'^ACH\s*:?\s*', '', s, flags=re.I)   # "ACH:UWMSNBURSAROFFC -608…"
     s = re.sub(r'^(?:AplPay|APLPAY)\s+', '', s)
     s = re.sub(r'^SP\s+(?=[A-Za-z])', '', s)          # Shopify, but not "SP123"
     s = re.sub(r'^(?:PP\*|PAYPAL\s*\*\s*)', '', s, flags=re.I)
@@ -186,6 +257,13 @@ def clean_description(raw: str) -> str:
 
     # Step 4 — strip trailing address numbers and city names
     s = re.sub(r'\s*\d+[A-Za-z]+\s*$', '', s)         # "3372CHICAGO", "300MADISON"
+    # Processor merchant IDs: "Walgreen Co 4029357733". Four or more digits, so
+    # a store number like "Subway 39688" is caught but a street number is not.
+    s = re.sub(r'\s+\d{4,}\s*$', '', s)
+    # ACH trailing metadata and account numbers, signed or not:
+    # "Uwmsnbursaroffc 6082659738 0000000000 Web ID: MSNE00000".
+    s = re.sub(r'\s*WEB\s*ID\s*:.*$', '', s, flags=re.I)
+    s = re.sub(r'(?:\s*-?\d{6,})+\s*$', '', s)
     s = re.sub(r'\s*#[A-Za-z]+\s*$', '', s)            # "#MADISON"
     s = re.sub(r'\s*' + _CITIES_PAT + r'\s*$', '', s, flags=re.I)
 
@@ -198,3 +276,23 @@ def clean_description(raw: str) -> str:
     s = re.sub(r"'([A-Z])", lambda m: "'" + m.group(1).lower(), s)
 
     return s
+
+
+def merchant_key(raw: str) -> str | None:
+    """
+    Canonical identity for a merchant: the same resolution as the display name,
+    in a stable form the cache, the rules and the grouping all agree on.
+
+    Returns None when the descriptor names no merchant — "POS 7884:PURCHASE
+    03/10/26 16:15" is five different purchases sharing one string, and giving
+    them a shared key would have one cached answer speak for all of them.
+    """
+    if not raw or not raw.strip():
+        return None
+    if _OPAQUE_RE.match(raw.strip()):
+        return None
+
+    name = clean_description(raw)
+    if not name or not _has_merchant_name(name):
+        return None
+    return name.upper()
