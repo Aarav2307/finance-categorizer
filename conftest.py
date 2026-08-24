@@ -1,5 +1,6 @@
 """
-Keep the test suite away from real financial data.
+Keep the test suite away from real financial data — except where reading it is
+the whole point.
 
 Several tests drive the live FastAPI app through TestClient, which means they
 run the real upload path against the real files in this directory. That was
@@ -7,16 +8,30 @@ harmless while /categorize only read the cache — then it started writing
 remembered guesses back, and a stubbed test transaction called "THING" turned
 up in the user's actual cache.json.
 
-Every writable data path is redirected to a temp directory for the duration of
-each test. Read-only fixtures (Statements/*.pdf) are untouched, so tests that
-parse real statements still work.
+So every writable data path is redirected to a temp directory per test. The
+exception is `@pytest.mark.real_data`, used by test_real_data_invariants.py,
+which exists to check the actual statements and history. Those tests are
+read-only; marking them opts out of the redirect, because pointing them at an
+empty temp directory made them pass vacuously — green while checking nothing,
+which is worse than failing.
 """
 
 import pytest
 
 
+def pytest_configure(config):
+    config.addinivalue_line(
+        "markers",
+        "real_data: reads the real history/ and cache.json instead of a temp copy",
+    )
+
+
 @pytest.fixture(autouse=True)
-def isolate_user_data(monkeypatch, tmp_path):
+def isolate_user_data(request, monkeypatch, tmp_path):
+    if request.node.get_closest_marker("real_data"):
+        yield          # deliberately reading the real thing
+        return
+
     import categorize
     import main
 

@@ -144,6 +144,26 @@ genuinely unusual, `force=true` saves it anyway — deliberately opt-in.
 Adding a new layout means adding one entry to the registry; you cannot register
 it without saying how it will be verified.
 
+## Guarding the numbers
+
+Every parsing bug this project has had was found the same way: a figure looked
+wrong, and a one-off script over `Statements/` turned up the cause. The unit
+tests never caught one, because each bug lived in the gap between "the code
+does what the test says" and "the statement adds up".
+
+`test_real_data_invariants.py` closes that gap. It sweeps every real statement
+and asserts each still reconciles, pins each parse against a hand-verified
+baseline, and checks the invariants reconciliation can't see — no card payment
+counted as real money, one merchant resolving to one identity, no transaction
+without a date, and the headline totals unchanged.
+
+Each check was verified by reintroducing the bug it exists for and confirming
+it fails. `Statements/` and `history/` are gitignored, so the file skips
+cleanly on a fresh clone.
+
+When a change to the numbers is deliberate, update the baselines in that file —
+never to make a red test green.
+
 ## Maintenance scripts
 
 See [scripts/README.md](scripts/README.md) for the palette generator, the
