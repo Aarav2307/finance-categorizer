@@ -144,6 +144,11 @@ RULES: list[tuple[re.Pattern, str]] = [
     (re.compile(r'\bVENMO\b'),                          'Other'),
     (re.compile(r'\bCASH APP\b'),                       'Transfers'),
     (re.compile(r'\bPAYPAL\b'),                         'Transfers'),
+    # A wire moves your own money (Transfers), but its fee is money the bank
+    # kept: spending. Ahead of WIRE TRANSFER, which "WIRE TRANSFER FEE" also
+    # matches and which hid $90 of fees. Other, like the "Fee Reversal" that
+    # undoes one, so a reversed fee nets to zero.
+    (re.compile(r'\bWIRE\b.*\bFEE\b'),                   'Other'),
     (re.compile(r'\bWIRE TRANSFER\b'),                  'Transfers'),
     (re.compile(r'\bACH TRANSFER\b'),                   'Transfers'),
     (re.compile(r'\bONLINE TRANSFER\b'),                'Transfers'),

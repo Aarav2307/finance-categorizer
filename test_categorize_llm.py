@@ -341,3 +341,16 @@ def test_a_charge_is_never_income(monkeypatch, provider):
 ])
 def test_paypal_is_how_it_was_paid_not_who(desc, expected):
     assert categorize.match_rules(desc) == expected
+
+
+@pytest.mark.parametrize("desc", [
+    "Web Branch:WIRE TRANSFER FEE",
+    "International Incoming Wire Fee",
+    "Domestic Incoming Wire Fee",
+])
+def test_a_wire_fee_is_spending_not_a_transfer(desc):
+    assert categorize.match_rules(desc) == "Other"
+
+
+def test_the_wire_itself_is_still_a_transfer():
+    assert categorize.match_rules("Web Branch:WIRE TRANSFER") == "Transfers"
