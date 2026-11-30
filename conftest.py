@@ -55,4 +55,7 @@ def isolate_user_data(request, monkeypatch, tmp_path):
         if hasattr(main, name):
             monkeypatch.setattr(main, name, tmp_path / f"{name.lower()}.json", raising=False)
 
+    # No learned statement formats unless a test writes one here.
+    monkeypatch.setattr(main, "LEARNED_FORMATS_DIR", tmp_path / "learned_formats", raising=False)
+
     yield

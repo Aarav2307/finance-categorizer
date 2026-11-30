@@ -251,14 +251,28 @@ def reconcile_uwcu_cc(txns: list[dict], text: str) -> ReconcileResult:
     runs whichever checks the surviving anchors allow and requires at least one.
     Amounts here are in *statement* sign — charges positive.
     """
+    return reconcile_card_totals(
+        txns,
+        previous_balance=_find_amount(text, r'Previous\s+Balance\s*[—\-]?\s*\$?([\d,]+\.\d{2})'),
+        new_balance=_find_amount(text, r'New\s+Balance\s*\$?([\d,]+\.\d{2})'),
+        purchases=_find_amount(text, r'Purchases?\s*&\s*Other\s*Charges\s*\$?([\d,]+\.\d{2})'),
+        payments=_find_amount(text, r'Payments?\s*&\s*Credits\s*\$?([\d,]+\.\d{2})'),
+    )
+
+
+def reconcile_card_totals(txns: list[dict], *, previous_balance: Optional[float],
+                          new_balance: Optional[float], purchases: Optional[float],
+                          payments: Optional[float]) -> ReconcileResult:
+    """
+    The credit-card arithmetic, on whichever printed totals were found.
+    `txns` are in statement sign (charges positive). `purchases` is everything
+    the statement adds to the balance (purchases plus any fees and interest it
+    lists as rows); `payments` everything it takes off.
+    """
     charges = round(sum(t['amount'] for t in txns if t['amount'] > 0), 2)
     credits = round(-sum(t['amount'] for t in txns if t['amount'] < 0), 2)
     net = round(charges - credits, 2)
-
-    prev_bal = _find_amount(text, r'Previous\s+Balance\s*[—\-]?\s*\$?([\d,]+\.\d{2})')
-    new_bal = _find_amount(text, r'New\s+Balance\s*\$?([\d,]+\.\d{2})')
-    purchases = _find_amount(text, r'Purchases?\s*&\s*Other\s*Charges\s*\$?([\d,]+\.\d{2})')
-    payments = _find_amount(text, r'Payments?\s*&\s*Credits\s*\$?([\d,]+\.\d{2})')
+    prev_bal, new_bal = previous_balance, new_balance
 
     checks: list[ReconcileCheck] = []
     if prev_bal is not None and new_bal is not None:

@@ -27,6 +27,7 @@ import settle
 import ocr
 import formats
 import ofx
+import spec_format
 import merchants
 import accuracy
 
@@ -71,6 +72,9 @@ ANOMALY_DISMISSALS_PATH = Path(__file__).parent / "anomaly_dismissals.json"
 CORRECTIONS_LOG_PATH = Path(__file__).parent / "corrections_log.json"
 USER_RULES_PATH      = Path(__file__).parent / "user_rules.json"
 RECURRING_CACHE_PATH = Path(__file__).parent / "recurring_cache.json"
+# Statement layouts described as data (spec_format.py). Gitignored: a spec
+# can carry text from the user's own statements.
+LEARNED_FORMATS_DIR = Path(__file__).parent / "learned_formats"
 RECURRING_CACHE_TTL  = 3600  # seconds
 # Bump when detect_recurring's logic or output shape changes, so cached
 # patterns computed by an older algorithm are discarded rather than served.
@@ -437,22 +441,7 @@ def _strip_page_break_marker(line: str) -> str:
     kept. If the span doesn't spell out the footer, the line is returned
     untouched rather than guessed at.
     """
-    m = _PAGE_MARKER_SPAN_RE.search(line)
-    if not m:
-        return line
-
-    kept: list[str] = []
-    i = 0
-    for ch in m.group(1):
-        if i < len(_PAGE_MARKER_WORD) and ch.lower() == _PAGE_MARKER_WORD[i]:
-            i += 1
-        elif not ch.isspace():
-            kept.append(ch)
-
-    if i != len(_PAGE_MARKER_WORD):
-        return line          # not the footer after all — leave it alone
-
-    return (line[:m.start()] + "".join(kept) + line[m.end():]).strip()
+    return spec_format.strip_interleaved(line, _PAGE_MARKER_SPAN_RE, _PAGE_MARKER_WORD)
 
 
 def _parse_text_statement(text: str) -> tuple[list[dict], list[dict]]:
@@ -805,8 +794,22 @@ def _reconcile_balance_chain(txns: list[dict], text: str) -> formats.ReconcileRe
     )
 
 
-def _build_format_registry() -> list[formats.StatementFormat]:
-    """Dispatch order, explicit and in one place. First match wins."""
+def _build_format_registry(learned_errors: Optional[list] = None) -> list[formats.StatementFormat]:
+    """
+    Dispatch order, explicit and in one place. First match wins.
+
+    Hand-written formats come first: they're proven on real statements. Then
+    layouts described as data in learned_formats/ (see spec_format.py), which
+    are held to the same reconciliation. A spec that can't be used is skipped
+    and its reason appended to `learned_errors`.
+    """
+    learned, problems = spec_format.load_learned_formats(LEARNED_FORMATS_DIR)
+    if learned_errors is not None:
+        learned_errors.extend(problems)
+    return _builtin_formats() + learned
+
+
+def _builtin_formats() -> list[formats.StatementFormat]:
     return [
         # Most specific first: this needs the issuer AND the credit-card summary
         # structure, so it can't be confused with a UWCU *bank* statement.
@@ -834,6 +837,34 @@ def _build_format_registry() -> list[formats.StatementFormat]:
     ]
 
 
+def _read_pdf(content: bytes) -> tuple[str, str, int, list[dict]]:
+    """(text, "native"|"ocr", page count, rows found in pdfplumber tables)."""
+    table_txns: list[dict] = []
+    full_text_pages: list[str] = []
+    source = "native"
+    with pdfplumber.open(io.BytesIO(content)) as pdf:
+        page_count = len(pdf.pages)
+        for page in pdf.pages:
+            for table in (page.extract_tables() or []):
+                table_txns.extend(_parse_table(table))
+            full_text_pages.append(page.extract_text() or '')
+    text = '\n'.join(full_text_pages)
+
+    # No text layer but full-page images => scanned. Read it with OCR.
+    if not text.strip():
+        scanned, ocr_pages = ocr.is_scanned(content)
+        if scanned:
+            source, page_count = "ocr", ocr_pages
+            text = ocr.extract_text(content)
+    return text, source, page_count, table_txns
+
+
+def extract_statement_text(content: bytes) -> tuple[str, str]:
+    """A PDF statement's text and how it was read ("native" or "ocr")."""
+    text, source, _, _ = _read_pdf(content)
+    return text, source
+
+
 def parse_pdf_with_report(content: bytes) -> tuple[list[dict], dict]:
     """
     Extract transactions from a statement PDF, plus a report on how it was read:
@@ -854,28 +885,13 @@ def parse_pdf_with_report(content: bytes) -> tuple[list[dict], dict]:
         "text_sample": "", "shaped_lines": 0,
     }
 
-    table_txns: list[dict] = []
-    full_text_pages: list[str] = []
-    with pdfplumber.open(io.BytesIO(content)) as pdf:
-        report["page_count"] = len(pdf.pages)
-        for page in pdf.pages:
-            for table in (page.extract_tables() or []):
-                table_txns.extend(_parse_table(table))
-            full_text_pages.append(page.extract_text() or '')
-    text = '\n'.join(full_text_pages)
-
-    # No text layer but full-page images => scanned. Read it with OCR.
-    if not text.strip():
-        scanned, page_count = ocr.is_scanned(content)
-        if scanned:
-            report["source"] = "ocr"
-            report["page_count"] = page_count
-            text = ocr.extract_text(content)
+    text, report["source"], report["page_count"], table_txns = _read_pdf(content)
 
     report["text_sample"] = text[:1500]
     report["shaped_lines"] = formats.looks_like_it_has_transactions(text)
 
-    for fmt in _build_format_registry():
+    report["learned_format_errors"] = []
+    for fmt in _build_format_registry(report["learned_format_errors"]):
         try:
             if not fmt.detect(text):
                 continue
@@ -1141,6 +1157,7 @@ def _refuse_unreconciled(parse_report: dict, force: bool) -> None:
             "source": parse_report.get("source"),
             "reconciliation": recon,
             "hint": "Re-upload with force=true to save it anyway.",
+            "learned_format_errors": parse_report.get("learned_format_errors", []),
         })
 
 
@@ -1192,6 +1209,8 @@ def _categorize_content(content: bytes, filename: str, label: str, account_name:
                 "source": parse_report.get("source"),
                 "shaped_lines": parse_report.get("shaped_lines", 0),
                 "text_sample": parse_report.get("text_sample", "")[:800],
+                # A spec in learned_formats/ that was skipped may be why.
+                "learned_format_errors": parse_report.get("learned_format_errors", []),
             })
         txns = [{"id": i, "desc": t["description"], "amount": t["amount"], "date": t.get("date")} for i, t in enumerate(raw)]
     elif ext in ('ofx', 'qfx'):

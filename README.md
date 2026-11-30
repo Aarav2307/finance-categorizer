@@ -147,6 +147,20 @@ genuinely unusual, `force=true` saves it anyway — deliberately opt-in.
 Adding a new layout means adding one entry to the registry; you cannot register
 it without saying how it will be verified.
 
+A layout can also be **described as data instead of code**: a JSON file in
+`learned_formats/` (gitignored) giving the text that identifies the statement,
+a pattern for a transaction line, how money out is printed, and where the
+printed totals are. See `spec_format.py` for the fields. It goes through the
+same detect → parse → reconcile path as the hand-written formats, after them, and
+a spec that names no totals to check against is refused. To write or debug one:
+
+    python spec_format.py check learned_formats/my-bank.json "Statements/My Bank/Nov 2026.pdf"
+
+which prints the rows found and each check (found / statement says / gap). The
+description language is tested by re-describing two existing layouts — UWCU
+credit card and Chase checking — and requiring the same rows as their
+hand-written parsers on every real statement.
+
 ## Guarding the numbers
 
 Every parsing bug this project has had was found the same way: a figure looked
