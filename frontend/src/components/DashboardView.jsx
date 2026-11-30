@@ -91,19 +91,24 @@ function StatCard({ label, value, delta, lastLabel, type, delay = 0, selected = 
     }
   }
 
+  // Spending is stored negative. It comes out positive only when friends paid
+  // back more than was spent that month (reimbursements reduce spending), so
+  // showing the magnitude in red would read as money spent — the opposite.
+  const paidBackMore = type === 'spending' && value > 0
+
   const valueClass = type === 'spending'
-    ? 'color-negative'
+    ? (paidBackMore ? 'color-positive' : 'color-negative')
     : type === 'income'
       ? 'color-positive'
       : value >= 0 ? 'color-positive' : 'color-negative'
 
-  const displayValue = type === 'net'
+  const displayValue = type === 'net' || paidBackMore
     ? `${value >= 0 ? '+' : '−'}$${fmtAmt(counted)}`
     : `$${fmtAmt(counted)}`
 
   // Stable final value for screen readers — the count-up animation shouldn't be narrated mid-flight
-  const finalValue = type === 'net'
-    ? `${value >= 0 ? 'plus' : 'minus'} $${fmtAmt(absVal)}`
+  const finalValue = type === 'net' || paidBackMore
+    ? `${value >= 0 ? 'plus' : 'minus'} $${fmtAmt(absVal)}${paidBackMore ? ', paid back more than you spent' : ''}`
     : `$${fmtAmt(absVal)}`
 
   return (
@@ -122,7 +127,8 @@ function StatCard({ label, value, delta, lastLabel, type, delay = 0, selected = 
         <span className="dash-stat-chevron" aria-hidden="true">›</span>
       </div>
       <div className={`dash-stat-value ${valueClass}`}>{displayValue}</div>
-      {hasDelta && <div className={`dash-stat-delta ${deltaClass}`}>{arrow} {deltaDesc}</div>}
+      {paidBackMore && <div className="dash-stat-delta dash-delta-neutral">Paid back more than you spent</div>}
+      {hasDelta &&<div className={`dash-stat-delta ${deltaClass}`}>{arrow} {deltaDesc}</div>}
     </motion.button>
   )
 }
