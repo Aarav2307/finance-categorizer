@@ -28,6 +28,11 @@ def pytest_configure(config):
 
 @pytest.fixture(autouse=True)
 def isolate_user_data(request, monkeypatch, tmp_path):
+    # Every test, real_data included: never write to the user's ~/finance-backups.
+    import backup
+    monkeypatch.setattr(backup, "BACKUP_DIR", tmp_path / "backups")
+    monkeypatch.setattr(backup, "_daily_done", None)
+
     if request.node.get_closest_marker("real_data"):
         yield          # deliberately reading the real thing
         return
@@ -58,6 +63,7 @@ def isolate_user_data(request, monkeypatch, tmp_path):
     # Made-up Zelle contacts: the real list is in gitignored zelle_contacts.json,
     # and tests must pass the same on a fresh clone that has no such file.
     import clean
+    monkeypatch.setattr(clean, "_ZELLE_CONTACTS_PATH", tmp_path / "zelle_contacts.json")
     monkeypatch.setattr(clean, "KNOWN_ZELLE_CONTACTS", [
         "Avery", "Dev", "Jordan Lee", "Maya Ortiz", "Nikhil Sharma", "Riya Kapoor", "Sam Okafor",
     ])

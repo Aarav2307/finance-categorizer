@@ -142,6 +142,8 @@ def main() -> None:
     if not write:
         print("\ndry run — pass --write to save")
         return
+    import backup
+    print(f"backed up first: {backup.snapshot('before-migrate-merchant-keys').name}")
     CACHE_PATH.write_text(json.dumps(migrated, indent=2))
     print(f"\nwrote {CACHE_PATH.name}")
 

@@ -1,5 +1,6 @@
-import hashlib, io, csv, json, re, string
+import hashlib, io, csv, json, logging, re, string
 from datetime import datetime, timedelta, timezone, date as date_type
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Optional
 import pdfplumber
@@ -25,6 +26,7 @@ from clean import clean_description, merchant_key
 import dedup
 import settle
 import ocr
+import backup
 import formats
 import ofx
 import spec_format
@@ -75,6 +77,40 @@ RECURRING_CACHE_PATH = Path(__file__).parent / "recurring_cache.json"
 # Statement layouts described as data (spec_format.py). Gitignored: a spec
 # can carry text from the user's own statements.
 LEARNED_FORMATS_DIR = Path(__file__).parent / "learned_formats"
+
+log = logging.getLogger("uvicorn.error")   # shows in the server's own output
+
+
+def backup_sources() -> dict:
+    """
+    Everything backup.py copies: {name in the archive: live path}; a folder
+    means every *.json in it. Read at call time, so it follows the paths
+    wherever they currently point. Left out on purpose: recurring_cache.json
+    (derived, rebuilt on its own) and .secret_key (losing it only means
+    logging in again; a copy in every backup is a risk).
+    """
+    import clean
+    return {
+        "history":                 HISTORY_DIR,
+        "learned_formats":         LEARNED_FORMATS_DIR,
+        "cache.json":              CACHE_PATH,
+        "accounts.json":           ACCOUNTS_PATH,
+        "users.json":              USERS_PATH,
+        "settle_overrides.json":   SETTLE_OVERRIDES_PATH,
+        "user_rules.json":         USER_RULES_PATH,
+        "corrections_log.json":    CORRECTIONS_LOG_PATH,
+        "anomaly_dismissals.json": ANOMALY_DISMISSALS_PATH,
+        "zelle_names.json":        ZELLE_NAMES_PATH,
+        "zelle_contacts.json":     clean._ZELLE_CONTACTS_PATH,
+    }
+
+
+def _safety_backup(what: str) -> str:
+    """A backup before a delete. No backup, no delete."""
+    try:
+        return backup.snapshot(f"before-delete-{what}").name
+    except backup.BackupError as e:
+        raise HTTPException(500, f"Couldn't make a safety copy first, so nothing was deleted: {e}")
 RECURRING_CACHE_TTL  = 3600  # seconds
 # Bump when detect_recurring's logic or output shape changes, so cached
 # patterns computed by an older algorithm are discarded rather than served.
@@ -86,7 +122,15 @@ RECURRING_CACHE_TTL  = 3600  # seconds
 #    a "monthly $9,631.82" bursar entry must be discarded.
 RECURRING_ALGO_VERSION = 4
 
-app = FastAPI()
+@asynccontextmanager
+async def _lifespan(_app):
+    newest = backup.list_backups()
+    log.info("Backups: %s (%s)", backup.BACKUP_DIR,
+             f"newest {newest[0]['date']:%Y-%m-%d %H:%M}" if newest else "none yet")
+    yield
+
+
+app = FastAPI(lifespan=_lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -108,6 +152,13 @@ async def one_write_at_a_time(request, call_next):
         return await call_next(request)
     await anyio.to_thread.run_sync(write_lock.acquire)
     try:
+        # The first change of the day is preceded by a backup of the day
+        # before. A failed backup is logged, not fatal: it must not stop the
+        # user saving a correction (deletes, which can't be undone, do refuse).
+        try:
+            await anyio.to_thread.run_sync(backup.ensure_daily)
+        except Exception as e:
+            log.error("daily backup failed: %s", e)
         return await call_next(request)
     finally:
         write_lock.release()
@@ -119,7 +170,8 @@ def data_file_unreadable(_request, exc: DataFileError):
     # it was — never treated as empty and overwritten.
     return JSONResponse(status_code=500, content={"detail": (
         f"{exc.path.name} can't be read ({exc.reason}). Nothing was changed. "
-        "Restore it from your latest backup (~/finance-backup-*.tgz)."
+        f"Your backups are in {backup.BACKUP_DIR}: `python backup.py list` shows them "
+        "and `python backup.py restore <name>` brings one back."
     )})
 
 # ── User storage ──────────────────────────────────────────────────────────────
@@ -1453,9 +1505,10 @@ def delete_cache_entry(key: str, _: str = Depends(require_auth)):
     cache = load_cache(CACHE_PATH)
     if key not in cache:
         raise HTTPException(404, f"Key '{key}' not found in cache")
+    safety = _safety_backup("answer")
     del cache[key]
     save_cache(CACHE_PATH, cache)
-    return {"status": "deleted", "key": key}
+    return {"status": "deleted", "key": key, "backup": safety}
 
 
 _MONTH_FROM_NAME: dict[str, int] = {
@@ -1576,8 +1629,9 @@ def delete_history_entry(upload_id: str, _: str = Depends(require_auth)):
     path = HISTORY_DIR / f"{upload_id}.json"
     if not path.exists():
         raise HTTPException(404, "Upload not found")
+    safety = _safety_backup("statement")
     path.unlink()
-    return {"status": "deleted", "id": upload_id}
+    return {"status": "deleted", "id": upload_id, "backup": safety}
 
 
 class LabelPayload(BaseModel):
@@ -1915,8 +1969,9 @@ def delete_account(name: str, _: str = Depends(require_auth)):
     new_accounts = [a for a in accounts if a["name"].lower() != name.lower()]
     if len(new_accounts) == len(accounts):
         raise HTTPException(404, f"Account '{name}' not found")
+    safety = _safety_backup("account")
     save_accounts(new_accounts)
-    return {"accounts": new_accounts}
+    return {"accounts": new_accounts, "backup": safety}
 
 
 @app.get("/orphaned-uploads")

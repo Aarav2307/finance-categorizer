@@ -161,6 +161,37 @@ description language is tested by re-describing two existing layouts — UWCU
 credit card and Chase checking — and requiring the same rows as their
 hand-written parsers on every real statement.
 
+## Backups and restore
+
+Everything you've entered — statements, saved answers, Settle Up decisions,
+rules, accounts — lives in JSON files beside the code, so the app backs them up
+itself, to `~/finance-backups/` (or `$FC_BACKUP_DIR`). That's outside the
+project folder on purpose, and private (folder 0700, files 0600).
+
+- **Daily:** the first change you make each day is preceded by a backup.
+- **Before every delete:** deleting a statement, a saved answer or an account
+  backs up first, and is refused if that backup can't be made. The response
+  names the backup.
+- **Before migrations:** the scripts in `scripts/` that rewrite data back up
+  before writing.
+- **Verified:** each backup is read back before it counts; one that doesn't
+  read back is discarded.
+- **Kept:** the newest 60, plus any before-delete/restore/migration backup
+  from the last 90 days.
+
+```bash
+python backup.py list                     # newest first, with statement counts
+python backup.py now                      # take one now
+python backup.py restore <name>           # bring one back
+```
+
+A restore makes your data exactly what it was in that backup — statements
+uploaded since are removed — after first backing up the current state, so a
+restore can itself be undone. `recurring_cache.json` (rebuilt automatically)
+and `.secret_key` (losing it only means logging in again) aren't backed up.
+Older hand-made `~/finance-backup-*.tgz` files from before this existed are
+plain tarballs of the project's JSON files.
+
 ## Guarding the numbers
 
 Every parsing bug this project has had was found the same way: a figure looked

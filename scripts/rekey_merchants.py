@@ -177,6 +177,8 @@ def main() -> int:
     if not write:
         print("\ndry run — nothing written. Pass --write to save.")
         return 0
+    import backup
+    print(f"\nbacked up first: {backup.snapshot('before-rekey-merchants').name}")
     write_json(CACHE_PATH, new_cache)
     write_json(DISMISSALS_PATH, new_dismissals)
     write_json(LOG_PATH, new_log)

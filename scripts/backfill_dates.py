@@ -179,6 +179,8 @@ def main() -> int:
         backup = ROOT / f'history_backup_{stamp}'
         shutil.copytree(HISTORY_DIR, backup)
         print(f"Backup written to {backup.name}/")
+        import backup as backups
+        print(f"Also backed up to {backups.snapshot('before-backfill-dates')}")
 
         for path, data, _ in planned:
             with open(path, 'w') as fh:
