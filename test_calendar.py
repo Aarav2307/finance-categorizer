@@ -62,3 +62,72 @@ def test_an_uploaded_empty_month_is_not_missing():
 def test_a_bad_month_is_a_400():
     client, auth = _client()
     assert client.get("/dashboard/calendar?month=2026-13", headers=auth).status_code == 400
+
+
+# ── Statements coverage ───────────────────────────────────────────────────────
+
+def _kinds(cov, account):
+    row = next(a for a in cov["accounts"] if a["name"] == account)
+    return {c["month"]: c["kind"] for c in row["cells"]}
+
+
+def _accounts(*accts):
+    write_json(main.ACCOUNTS_PATH, {"accounts": [{"name": n, "type": t} for n, t in accts]})
+
+
+def test_coverage_marks_statements_gaps_and_quiet_months(monkeypatch):
+    import datetime as dt
+    class Today(dt.date):
+        @classmethod
+        def today(cls): return dt.date(2026, 11, 30)
+    monkeypatch.setattr(main, "date_type", Today)
+    _accounts(("Card", "credit_card"), ("Chase", "bank"))
+    _statement("1", "Card", [("08/05/2026", "AMAZON", -10.0, "Shopping")], label="Card Aug 2026")
+    _statement("2", "Card", [("10/05/2026", "AMAZON", -20.0, "Shopping"),
+                             ("10/06/2026", "UW BURSAR", -9000.0, "Education")], label="Card Oct 2026")
+    _statement("3", "Chase", [], label="Chase Sep 2026", empty=True)
+    client, auth = _client()
+    cov = client.get("/statements/coverage", headers=auth).json()
+
+    assert cov["months"] == ["2026-08", "2026-09", "2026-10", "2026-11"]
+    assert _kinds(cov, "Card") == {"2026-08": "statement", "2026-09": "missing", "2026-10": "statement", "2026-11": "due"}
+    assert _kinds(cov, "Chase") == {"2026-08": "before", "2026-09": "empty", "2026-10": "missing", "2026-11": "due"}
+    assert cov["statement_count"] == 3 and cov["missing"] == 2
+    oct_cell = next(c for c in next(a for a in cov["accounts"] if a["name"] == "Card")["cells"] if c["month"] == "2026-10")
+    s = oct_cell["statements"][0]
+    assert (s["spending"], s["shade"]) == (9020.0, 20.0)      # tuition left out of the shading only
+
+
+def test_an_account_not_in_use_has_no_missing_months_after_its_last():
+    _accounts(("AMEX", "credit_card"))
+    _statement("1", "AMEX", [("01/05/2026", "SHOP", -10.0, "Shopping")], label="Amex Jan 2026")
+    client, auth = _client()
+    assert "missing" in _kinds(client.get("/statements/coverage", headers=auth).json(), "AMEX").values()
+    assert client.patch("/accounts/in-use", headers=auth, json={"name": "amex", "in_use": False}).status_code == 200
+    kinds = _kinds(client.get("/statements/coverage", headers=auth).json(), "AMEX")
+    assert "missing" not in kinds.values() and kinds["2026-02"] == "closed"
+    client.patch("/accounts/in-use", headers=auth, json={"name": "AMEX", "in_use": True})
+    assert "in_use" not in json.loads(main.ACCOUNTS_PATH.read_text())["accounts"][0]
+
+
+def test_a_month_with_no_statement_issued_is_not_missing():
+    _accounts(("Card", "credit_card"))
+    _statement("1", "Card", [("05/05/2026", "SHOP", -10.0, "Shopping")], label="Card May 2026")
+    _statement("2", "Card", [("07/05/2026", "SHOP", -10.0, "Shopping")], label="Card Jul 2026")
+    client, auth = _client()
+    assert _kinds(client.get("/statements/coverage", headers=auth).json(), "Card")["2026-06"] == "missing"
+    client.patch("/accounts/no-statement", headers=auth, json={"name": "Card", "month": "2026-06", "none_issued": True})
+    assert _kinds(client.get("/statements/coverage", headers=auth).json(), "Card")["2026-06"] == "none_issued"
+    assert client.patch("/accounts/no-statement", headers=auth,
+                        json={"name": "Card", "month": "2026-13", "none_issued": True}).status_code == 400
+
+
+def test_the_dashboard_doesnt_ask_for_a_statement_you_said_wont_come():
+    _accounts(("UWCU", "bank"), ("AMEX", "credit_card"))
+    _statement("1", "UWCU", [("10/05/2026", "RENT", -900.0, "Housing")])
+    _statement("2", "AMEX", [("10/05/2026", "SHOP", -10.0, "Shopping")])
+    client, auth = _client()
+    assert client.get("/dashboard/calendar?month=2026-11", headers=auth).json()["missing_accounts"] == ["AMEX", "UWCU"]
+    client.patch("/accounts/in-use", headers=auth, json={"name": "AMEX", "in_use": False})
+    client.patch("/accounts/no-statement", headers=auth, json={"name": "UWCU", "month": "2026-11", "none_issued": True})
+    assert client.get("/dashboard/calendar?month=2026-11", headers=auth).json()["missing_accounts"] == []

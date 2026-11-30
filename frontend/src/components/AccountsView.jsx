@@ -10,7 +10,7 @@ function ordinal(n) {
   return `${n}th`
 }
 
-export default function AccountsView({ accounts, onAdd, onDelete, onUpdateCycle }) {
+export default function AccountsView({ accounts, onAdd, onDelete, onUpdateCycle, onSetInUse }) {
   const [newName, setNewName] = useState('')
   const [newType, setNewType] = useState('bank')
   const [showForm, setShowForm] = useState(false)
@@ -128,6 +128,7 @@ export default function AccountsView({ accounts, onAdd, onDelete, onUpdateCycle 
                 <div className="account-card-left">
                   <span className="account-card-name">{a.name}</span>
                   <span className={`account-type-tag ${a.type}`}>{TYPE_LABEL[a.type] || a.type}</span>
+                  {a.in_use === false && <span className="account-type-tag">Not in use</span>}
                 </div>
                 {a.type === 'credit_card' && (
                   editingCycle === a.name ? (
@@ -172,6 +173,12 @@ export default function AccountsView({ accounts, onAdd, onDelete, onUpdateCycle 
                   {deleteError && <span className="label-edit-error" role="alert">{deleteError}</span>}
                 </span>
               ) : (
+                <>
+                <button type="button" className="cal-inline-link account-inuse-btn"
+                  onClick={() => onSetInUse(a.name, a.in_use === false)}
+                  title={a.in_use === false ? 'Expect new statements again' : 'A closed or unused account: its later months stop showing as missing on Statements'}>
+                  {a.in_use === false ? 'Back in use' : 'Not in use'}
+                </button>
                 <button
                   className="account-delete-btn"
                   onClick={() => askDelete(a.name)}
@@ -180,6 +187,7 @@ export default function AccountsView({ accounts, onAdd, onDelete, onUpdateCycle 
                 >
                   <span aria-hidden="true">✕</span>
                 </button>
+                </>
               )}
             </div>
           ))}

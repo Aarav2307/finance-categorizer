@@ -78,9 +78,9 @@ const browser = await chromium.launch()
 const surfaces = [
   ['dashboard',    async p => { await p.waitForTimeout(1600) }],
   ['upload',       async p => { await p.click('button.app-nav-upload'); await p.waitForSelector('.drop-zone'); await p.waitForTimeout(400) }],
-  ['history',      async p => { await p.click('button.app-nav-link:has-text("Statements")'); await p.waitForSelector('.history-body'); await p.waitForTimeout(600) }],
-  ['transactions', async p => { await p.click('button.app-nav-link:has-text("Statements")'); await p.waitForSelector('.history-body'); await p.waitForTimeout(600); await p.locator('.history-row:has-text("Amex") .history-view-btn').first().click(); await p.waitForSelector('.results-page'); await p.waitForTimeout(1200) }],
-  ['charts',       async p => { await p.click('button.app-nav-link:has-text("Statements")'); await p.waitForSelector('.history-body'); await p.waitForTimeout(400); await p.locator('button.view-all-btn').first().click(); await p.waitForSelector('.results-page'); await p.waitForTimeout(1800) }],
+  ['history',      async p => { await p.click('button.app-nav-link:has-text("Statements")'); await p.waitForSelector('.st-grid'); await p.locator('button.st-cell.missing, button.st-cell').first().click(); await p.waitForTimeout(600) }],
+  ['transactions', async p => { await p.click('button.app-nav-link:has-text("Statements")'); await p.waitForSelector('.st-grid'); await p.waitForTimeout(600); await p.locator('.st-list tr:has-text("Amex") button:has-text("Open")').first().click(); await p.waitForSelector('.results-page'); await p.waitForTimeout(1200) }],
+  ['charts',       async p => { await p.click('button.app-nav-link:has-text("Statements")'); await p.waitForSelector('.st-grid'); await p.waitForTimeout(400); await p.locator('button:has-text("Open all of 2026")').first().click(); await p.waitForSelector('.results-page'); await p.waitForTimeout(1800) }],
   ['accounts',     async p => { await p.click('button.app-nav-link:has-text("Accounts")'); await p.waitForTimeout(800) }],
 ]
 
@@ -91,8 +91,15 @@ for (const [name, prep] of surfaces) {
   await page.goto('http://localhost:5173')
   await page.evaluate(([t, u]) => { localStorage.setItem('token', t); localStorage.setItem('user', u) }, [TOKEN, USER])
   await page.reload()
-  await page.waitForSelector('.dashboard-nav', { timeout: 10000 }).catch(() => {})
-  try { await prep(page) } catch (e) { console.log(`   (nav failed on ${name}: ${e.message.slice(0,60)})`) }
+  await page.waitForSelector('.app-nav', { timeout: 10000 }).catch(() => {})
+  // A page the checker couldn't reach is a failure, not a pass: auditing
+  // whatever happened to be on screen instead checks nothing.
+  try { await prep(page) } catch (e) {
+    console.log(`\n-- ${name}: COULD NOT REACH THIS PAGE (${e.message.slice(0, 60)})`)
+    total += 1
+    await ctx.close()
+    continue
+  }
   const fails = await page.evaluate(auditFn)
   total += fails.length
   console.log(`\n-- ${name}: ${fails.length === 0 ? 'PASS' : fails.length + ' contrast failures'}`)

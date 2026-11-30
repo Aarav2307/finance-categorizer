@@ -2225,3 +2225,108 @@ select option { background: var(--bg-elevated); color: var(--text-primary); }
 .cal-side .settle-figure-value { font-family: var(--font-body); font-size: 1.15rem; font-weight: 650; letter-spacing: -0.01em; }
 .cal-side .settle-figure-label, .cal-side .settle-sub { font-size: 0.78rem; font-weight: 600; color: var(--text-secondary); }
 .cal-table-wrap { overflow-x: auto; }
+
+/* ── Statements: coverage grid ───────────────────────────────────────────── */
+.st-page { max-width: 1320px; margin: 0 auto; padding: 2rem 2.5rem 5rem; }
+.st-title { font-size: 2.1rem; font-weight: 700; letter-spacing: -0.03em; }
+.st-lede { margin-top: 0.4rem; font-size: 0.95rem; color: var(--text-secondary); }
+.st-lede b { color: var(--text-primary); }
+.st-warn { color: var(--yellow); font-weight: 600; }
+
+.st-grid-wrap { margin-top: 1.75rem; overflow-x: auto; padding-bottom: 0.25rem; }
+.st-grid { border-collapse: separate; border-spacing: 5px; width: 100%; min-width: 960px; }
+.st-year { text-align: left; font-size: 0.8rem; font-weight: 650; padding: 0 2px 4px; border-bottom: 1.5px solid var(--text-primary); }
+.st-mon { text-align: left; font-size: 0.75rem; font-weight: 500; color: var(--text-muted); padding: 2px 2px 0; }
+.st-acct { text-align: left; font-weight: 500; width: 190px; padding-right: 0.75rem; vertical-align: middle; }
+.st-acct b { display: block; font-size: 0.9rem; font-weight: 650; }
+.st-acct small { font-size: 0.75rem; color: var(--text-muted); }
+.st-ask { display: block; margin-top: 0.2rem; font-size: 0.74rem; color: var(--yellow); line-height: 1.35; }
+.st-ask .cal-inline-link { color: var(--yellow); }
+
+.st-cell {
+  display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start;
+  width: 100%; height: 56px; padding: 0.35rem 0.45rem; border-radius: var(--radius-md);
+  font: inherit; font-size: 0.72rem; text-align: left; color: var(--text-primary);
+  border: 1px solid transparent; cursor: pointer;
+}
+.st-cell .n { font-size: 0.8rem; font-weight: 650; }
+.st-cell.dark { color: #fff; }
+.st-cell:hover { box-shadow: 0 0 0 2px var(--bg-base), 0 0 0 3px rgba(var(--ink-rgb), 0.4); }
+.st-cell.sel, .st-cell.sel:hover { box-shadow: 0 0 0 2px var(--bg-base), 0 0 0 4px var(--accent); }
+.st-cell.empty { background: repeating-linear-gradient(135deg, #f1efef 0 5px, var(--bg-surface) 5px 10px); border-color: var(--border); color: var(--text-secondary); }
+.st-cell.missing { background: rgba(var(--yellow-rgb), 0.07); border: 1.5px dashed var(--yellow); color: var(--yellow); align-items: center; justify-content: center; font-weight: 600; }
+.st-cell.due { border: 1.5px dashed var(--border-hover); color: var(--text-muted); align-items: center; justify-content: center; text-align: center; line-height: 1.25; }
+.st-cell.none_issued { border: 1.5px dotted var(--border-hover); color: var(--text-muted); align-items: center; justify-content: center; }
+.st-cell.blank { cursor: default; position: relative; }
+.st-cell.blank:hover { box-shadow: none; }
+.st-cell.blank::after { content: ''; position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px; border-radius: 50%; background: var(--border-hover); }
+.st-cell.closed::after { width: 60%; height: 1px; margin: 0 0 0 -30%; border-radius: 0; }
+
+.st-legend { display: flex; flex-wrap: wrap; gap: 1.1rem; margin-top: 0.75rem; font-size: 0.78rem; color: var(--text-secondary); }
+.st-legend i { display: inline-block; width: 20px; height: 13px; border-radius: 3px; vertical-align: -2px; margin-right: 0.4rem; }
+.lg-stmt { background: #9b3c40; }
+.lg-empty { background: repeating-linear-gradient(135deg, #f1efef 0 4px, #fff 4px 8px); border: 1px solid var(--border); }
+.lg-missing { border: 1.5px dashed var(--yellow); background: rgba(var(--yellow-rgb), 0.07); }
+.lg-due { border: 1.5px dashed var(--border-hover); }
+.lg-none { border: 1.5px dotted var(--border-hover); }
+
+.st-below { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 3rem; margin-top: 2.5rem; align-items: start; }
+.st-years { margin-left: auto; display: flex; gap: 0.9rem; }
+.st-years .cal-inline-link { font-size: 0.82rem; }
+.st-tools { display: flex; gap: 0.5rem; margin: 0.75rem 0 0.25rem; flex-wrap: wrap; }
+.st-tools input { flex: 1; min-width: 200px; height: 34px; padding: 0 0.7rem; font: inherit; font-size: 0.875rem; border: 1px solid var(--border-hover); border-radius: var(--radius-md); background: var(--bg-surface); }
+.st-chip { height: 34px; padding: 0 0.8rem; font: 500 0.82rem var(--font-body); color: var(--text-secondary); background: var(--bg-surface); border: 1px solid var(--border-hover); border-radius: var(--radius-pill); cursor: pointer; }
+.st-chip.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.st-list tbody tr { cursor: pointer; }
+.st-list tbody tr:hover td { background: rgba(var(--ink-rgb), 0.03); }
+
+.st-detail { position: sticky; top: 76px; }
+.st-detail-text { margin-top: 0.85rem; font-size: 0.9rem; color: var(--text-secondary); line-height: 1.55; }
+.st-hint { margin-top: 0.75rem; font-size: 0.8rem; color: var(--text-muted); }
+.st-stmt + .st-stmt { margin-top: 1.25rem; padding-top: 1.25rem; border-top: 1px solid var(--border); }
+.st-dl { display: grid; grid-template-columns: auto 1fr; gap: 0.5rem 1.25rem; margin-top: 0.85rem; font-size: 0.875rem; }
+.st-dl dt { color: var(--text-muted); }
+.st-dl dd { text-align: right; }
+.st-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-top: 1rem; }
+.st-btn { height: 34px; padding: 0 0.9rem; font: 600 0.82rem var(--font-body); color: var(--text-primary); background: var(--bg-surface); border: 1px solid var(--border-hover); border-radius: var(--radius-md); cursor: pointer; }
+.st-btn:hover:not(:disabled) { border-color: var(--text-primary); }
+.st-btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.st-btn.danger { color: var(--spend); }
+.st-btn.danger-solid { background: var(--spend); border-color: var(--spend); color: #fff; }
+.st-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.st-confirm { font-size: 0.85rem; color: var(--text-secondary); width: 100%; }
+.st-rename { display: flex; gap: 0.5rem; margin-top: 1rem; }
+.st-rename input { flex: 1; height: 34px; padding: 0 0.6rem; font: inherit; font-size: 0.875rem; border: 1px solid var(--border-hover); border-radius: var(--radius-md); }
+.account-inuse-btn { font-size: 0.8rem; margin-right: 0.75rem; white-space: nowrap; }
+
+@media (max-width: 1100px) {
+  .st-below { grid-template-columns: minmax(0, 1fr); }
+  .st-detail { position: static; order: -1; }
+}
+@media (max-width: 640px) {
+  .st-page { padding: 1.25rem 1rem 4rem; }
+  .st-title { font-size: 1.7rem; }
+  .st-years { display: none; }
+  .st-list th:nth-child(2), .st-list td:nth-child(2), .st-list th:nth-child(3), .st-list td:nth-child(3) { display: none; }
+}
+
+/* Scrollers contain their absolutely positioned children (the screen-reader
+   captions), or those escape and widen the whole page on a phone. */
+.st-grid-wrap, .cal-table-wrap { position: relative; }
+
+/* The grid is a layout of cells, not a data table: drop the global th/td
+   padding and rules, and pin the account column so it stays visible while the
+   months scroll sideways. */
+.st-grid th, .st-grid td { padding: 0; border: 0; background: none; color: inherit; font-size: inherit; }
+.st-grid .st-year { padding: 0 2px 4px; border-bottom: 1.5px solid var(--text-primary); font-size: 0.8rem; font-weight: 650; color: var(--text-primary); }
+.st-grid .st-mon { padding: 4px 2px 2px; font-size: 0.75rem; color: var(--text-muted); }
+.st-grid .st-acct { position: sticky; left: 0; z-index: 1; background: var(--bg-base); padding-right: 0.75rem; box-shadow: 6px 0 6px -6px rgba(var(--ink-rgb), 0.12); }
+.st-grid thead td { position: sticky; left: 0; z-index: 1; background: var(--bg-base); }
+.st-grid td { min-width: 64px; }
+.st-cell.missing .c { white-space: nowrap; font-size: 0.7rem; }
+@media (max-width: 640px) {
+  .st-grid .st-acct { min-width: 118px; max-width: 118px; }
+  .st-acct b { font-size: 0.82rem; }
+  .st-acct small { display: none; }
+  .st-ask { font-size: 0.7rem; }
+}

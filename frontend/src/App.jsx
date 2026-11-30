@@ -43,7 +43,6 @@ export default function App() {
   const [transactions, setTransactions] = useState([])
   const [summary, setSummary] = useState([])
   const [cacheEntries, setCacheEntries] = useState([])
-  const [historyUploads, setHistoryUploads] = useState([])
   const [uploadId, setUploadId] = useState(null)
   const [uploadLabel, setUploadLabel] = useState('')
   const [loading, setLoading] = useState(false)
@@ -88,22 +87,15 @@ export default function App() {
     hashSyncedRef.current = true
   }, [view])
 
-  // Back/forward: follow the hash. History's list is refetched because it may
-  // never have been loaded in this session.
+  // Back/forward: follow the hash.
   useEffect(() => {
     function onPop() {
       const next = viewFromHash(resultsLoadedRef.current)
-      if (next === 'history') fetchHistory().catch(() => {})
       setView(next)
     }
     window.addEventListener('popstate', onPop)
     return () => window.removeEventListener('popstate', onPop)
   }, [])
-
-  // A reload straight onto #history (or a #results fallback) needs its list.
-  useEffect(() => {
-    if (user && view === 'history') fetchHistory().catch(() => {})
-  }, []) // eslint-disable-line react-hooks/exhaustive-deps -- mount-only: one fetch for the view restored from the URL
 
   function handleLogout() {
     clearAuth()
@@ -190,6 +182,17 @@ export default function App() {
     setAccounts(data.accounts || [])
   }
 
+  async function handleSetInUse(name, inUse) {
+    const res = await apiFetch('/accounts/in-use', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, in_use: inUse }),
+    })
+    if (!res.ok) return
+    const data = await res.json()
+    setAccounts(data.accounts || [])
+  }
+
   async function handleAssignAccounts(assignments) {
     const res = await apiFetch('/assign-accounts', {
       method: 'POST',
@@ -212,12 +215,6 @@ export default function App() {
       body: JSON.stringify({ aliases: newAliases }),
     })
     setZelleAliases(prev => ({ ...prev, ...newAliases }))
-  }
-
-  async function fetchHistory() {
-    const res = await apiFetch('/history')
-    const data = await res.json()
-    setHistoryUploads(data.uploads)
   }
 
   async function handleUpload(file, label, accountName, accountType, force = false) {
@@ -354,12 +351,9 @@ export default function App() {
     await fetchCache()
   }
 
-  async function handleViewHistory() {
-    try {
-      await fetchHistory()
-    } finally {
-      setView('history')
-    }
+  // Statements loads its own coverage data when it mounts.
+  function handleViewHistory() {
+    setView('history')
   }
 
   async function handleViewUpload(id) {
@@ -427,7 +421,6 @@ export default function App() {
       const err = await res.json()
       throw new Error(err.detail)
     }
-    setHistoryUploads(prev => prev.filter(u => u.id !== uploadId))
   }
 
   async function handleRenameLabel(uploadId, newLabel) {
@@ -440,7 +433,19 @@ export default function App() {
       const err = await res.json()
       throw new Error(err.detail)
     }
-    setHistoryUploads(prev => prev.map(u => u.id === uploadId ? { ...u, label: newLabel } : u))
+  }
+
+  // From Statements: upload a missing month with its account and a label
+  // already filled in ("Chase Oct 2026").
+  function uploadFor(accountName, accountType, month) {
+    const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+    setUploadDraft(accountName ? {
+      file: null, accountName, accountType: accountType || 'bank',
+      label: month ? `${accountName === 'AMEX' ? 'Amex' : accountName} ${MON[+month.slice(5) - 1]} ${month.slice(0, 4)}` : undefined,
+    } : null)
+    setBlockedUpload(null)
+    setError(null)
+    setView('upload')
   }
 
   function goToAccounts() {
@@ -506,6 +511,7 @@ export default function App() {
           onAdd={saveAccount}
           onDelete={handleDeleteAccount}
           onUpdateCycle={handleUpdateCycle}
+          onSetInUse={handleSetInUse}
         />
       </>
     )
@@ -539,8 +545,8 @@ export default function App() {
         {nav}
         {migrationBanner}
         <HistoryView
-          uploads={historyUploads}
           onView={handleViewUpload}
+          onUploadFor={uploadFor}
           onDelete={handleDeleteUpload}
           onViewCombined={handleViewCombined}
           onRenameLabel={handleRenameLabel}

@@ -1676,6 +1676,107 @@ def list_history(_: str = Depends(require_auth)):
     return {"uploads": uploads}
 
 
+def _statement_month(data: dict) -> Optional[str]:
+    """The month a statement covers: from its label ('UWCU Oct 2026'), or
+    failing that the month of its latest transaction. 'YYYY-MM'."""
+    from recurring import _parse_date
+    label_date = _label_to_date(data.get("label", ""))
+    if label_date:
+        return label_date[:7]
+    dates = [d for d in (_parse_date(t.get("date"), date_type.today()) for t in data["transactions"]) if d]
+    return max(dates).strftime("%Y-%m") if dates else None
+
+
+@app.get("/statements/coverage")
+def statements_coverage(_: str = Depends(require_auth)):
+    """
+    Which statements you have, as accounts × months, and which are missing.
+
+    A cell is one of:
+      statement   one or more uploads cover it (with their totals)
+      empty       uploaded, and the month had no activity
+      missing     the account was in use and no statement covers the month
+      due         this month: its statement isn't issued until the month ends
+      none_issued you said the bank issued no statement (e.g. a zero balance)
+      before      earlier than the account's first statement
+      closed      after the last statement of an account you've marked as not in use
+    Spending uses the dashboard's rule; `shade` leaves out Education so a
+    tuition month doesn't wash out every other cell.
+    """
+    from recurring import _parse_date
+    today = date_type.today()
+    current = today.strftime("%Y-%m")
+    universe = _load_all_transactions()
+    cat_cache, user_rules = load_cache(CACHE_PATH), load_user_rules()
+
+    cells: dict[tuple[str, str], list[dict]] = {}
+    for path in HISTORY_DIR.glob("*.json"):
+        data = read_json(path)
+        txns = data["transactions"]
+        _apply_label_date_fallback(txns, data.get("label", ""))
+        apply_saved_categories(txns, cat_cache, user_rules)
+        apply_cc_payment_rule(txns)
+        _annotate_settle(txns, universe)
+        month = _statement_month(data)
+        account = data.get("account_name") or next((t.get("account_name") for t in txns if t.get("account_name")), None)
+        if not month or not account:
+            continue
+        dates = sorted(d for d in (_parse_date(t.get("date"), today) for t in txns) if d)
+        totals = _cashflow_totals(txns)
+        shade = round(sum(settle.contribution(t)[0] for t in txns if t.get("category") != "Education"), 2)
+        cells.setdefault((account, month), []).append({
+            "id": data["id"], "label": data.get("label", ""), "uploaded_at": data.get("uploaded_at"),
+            "count": len(txns), "empty": bool(data.get("empty_statement")),
+            "spending": totals["spending"], "income": totals["income"], "shade": shade,
+            "start": dates[0].isoformat() if dates else None,
+            "end": dates[-1].isoformat() if dates else None,
+        })
+
+    settings = {a["name"]: a for a in load_accounts()}
+    names = sorted({a for a, _ in cells} | set(settings), key=lambda n: (
+        min((m for a, m in cells if a == n), default="9999"), n))
+    first = min((m for _, m in cells), default=current)
+    months, (y, m) = [], (int(first[:4]), int(first[5:7]))
+    while f"{y}-{m:02d}" <= current:
+        months.append(f"{y}-{m:02d}")
+        y, m = (y + 1, 1) if m == 12 else (y, m + 1)
+
+    accounts = []
+    for name in names:
+        s = settings.get(name, {})
+        have = sorted(mo for a, mo in cells if a == name)
+        in_use = s.get("in_use", True)
+        none_issued = set(s.get("no_statement_months", []))
+        row = []
+        for mo in months:
+            ups = cells.get((name, mo))
+            if ups:
+                kind = "empty" if all(u["empty"] for u in ups) else "statement"
+            elif not have or mo < have[0]:
+                kind = "before"
+            elif mo in none_issued:
+                kind = "none_issued"
+            elif not in_use and mo > have[-1]:
+                kind = "closed"
+            elif mo == current:
+                kind = "due"
+            else:
+                kind = "missing"
+            row.append({"month": mo, "kind": kind, "statements": ups or []})
+        accounts.append({
+            "name": name, "type": s.get("type"), "in_use": in_use,
+            "first": have[0] if have else None, "last": have[-1] if have else None,
+            "missing": sum(c["kind"] == "missing" for c in row), "cells": row,
+        })
+    return {
+        "months": months,
+        "accounts": accounts,
+        "statement_count": sum(len(v) for v in cells.values()),
+        "missing": sum(a["missing"] for a in accounts),
+        "due": sum(c["kind"] == "due" for a in accounts for c in a["cells"]),
+    }
+
+
 @app.get("/history/{upload_id}")
 def get_history_entry(upload_id: str, _: str = Depends(require_auth)):
     path = HISTORY_DIR / f"{upload_id}.json"
@@ -2017,6 +2118,52 @@ def add_account(payload: AccountPayload, _: str = Depends(require_auth)):
     if not any(a["name"].lower() == payload.name.lower() for a in accounts):
         accounts.append({"name": payload.name, "type": payload.type})
         save_accounts(accounts)
+    return {"accounts": accounts}
+
+
+class AccountInUsePayload(BaseModel):
+    name: str
+    in_use: bool
+
+
+@app.patch("/accounts/in-use")
+def set_account_in_use(payload: AccountInUsePayload, _: str = Depends(require_auth)):
+    """An account you no longer use (a closed card) stops having 'missing'
+    statements after its last one. Its statements and history are kept."""
+    accounts = load_accounts()
+    acct = next((a for a in accounts if a["name"].lower() == payload.name.lower()), None)
+    if not acct:
+        raise HTTPException(404, f"Account '{payload.name}' not found")
+    if payload.in_use:
+        acct.pop("in_use", None)
+    else:
+        acct["in_use"] = False
+    save_accounts(accounts)
+    return {"accounts": accounts}
+
+
+class NoStatementPayload(BaseModel):
+    name: str
+    month: str          # YYYY-MM
+    none_issued: bool
+
+
+@app.patch("/accounts/no-statement")
+def set_no_statement(payload: NoStatementPayload, _: str = Depends(require_auth)):
+    """Say a month had no statement (or undo it), so it stops counting as missing."""
+    y, m = _parse_month(payload.month)
+    month = f"{y}-{m:02d}"
+    accounts = load_accounts()
+    acct = next((a for a in accounts if a["name"].lower() == payload.name.lower()), None)
+    if not acct:
+        raise HTTPException(404, f"Account '{payload.name}' not found")
+    months = set(acct.get("no_statement_months", []))
+    months.add(month) if payload.none_issued else months.discard(month)
+    if months:
+        acct["no_statement_months"] = sorted(months)
+    else:
+        acct.pop("no_statement_months", None)
+    save_accounts(accounts)
     return {"accounts": accounts}
 
 
@@ -2489,7 +2636,13 @@ def get_dashboard_calendar(month: str = Query(...), _: str = Depends(require_aut
     # An account that had a statement last month but none this month: the
     # month is incomplete, and its totals are missing that account's money.
     prev = (y - 1, 12) if m == 1 else (y, m - 1)
-    missing = sorted(a for a, ms in covered.items() if prev in ms and (y, m) not in ms)
+    # Not for an account you've marked as no longer used, or a month you've
+    # said had no statement (a card with a zero balance often gets none).
+    settings = {a["name"]: a for a in load_accounts()}
+    def expected(acct: str) -> bool:
+        s = settings.get(acct, {})
+        return s.get("in_use", True) and f"{y}-{m:02d}" not in s.get("no_statement_months", [])
+    missing = sorted(a for a, ms in covered.items() if prev in ms and (y, m) not in ms and expected(a))
 
     return {
         "months": [
