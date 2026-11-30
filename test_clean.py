@@ -273,7 +273,7 @@ def test_a_refund_shares_its_purchase_merchant():
 
 
 @pytest.mark.parametrize("raw,key", [
-    ("Birkenstock 180-08672475 CA", "BIRKENSTOCK CA"),
+    ("Birkenstock 180-08672475 CA", "BIRKENSTOCK"),
     ("SHEIN.COM 844-8022500 CA", merchant_key("SHEIN.COM CA")),
     ("ADIDAS US ONLINE STORE 800-9829337 OR", merchant_key("ADIDAS US ONLINE STORE OR")),
     ("IANS PIZZA FRANCES 178-15833699 WI", merchant_key("IANS PIZZA FRANCES WI")),
@@ -296,9 +296,13 @@ def test_every_bank_venmo_row_is_one_merchant():
     ("VENMO * New York NY", "VENMO"),
     ("THE GLOBE MADISON WI", "THE GLOBE"),
     ("NAYAX VENDING 66 HUNT VALLEY MD", "NAYAX VENDING 66"),
-    # Not a known city: left alone rather than guessed at.
-    ("VICTORIAS SECRET ONLINE OH", "VICTORIAS SECRET ONLINE OH"),
-    ("WISCONSIN ATHLETICS WI", "WISCONSIN ATHLETICS WI"),
+    # Not a known city: the city is left alone, but a lone state code goes.
+    ("VICTORIAS SECRET ONLINE OH", "VICTORIAS SECRET ONLINE"),
+    ("WISCONSIN ATHLETICS WI", "WISCONSIN ATHLETICS"),
+    ("UBER *TRIP HELP.UBER.COM CA", "UBER TRIP"),
+    # ...unless the code is also a word or an abbreviation.
+    ("ADIDAS US ONLINE STORE OR", "ADIDAS US ONLINE STORE OR"),
+    ("WALGREEN CO", "WALGREEN CO"),
 ])
 def test_a_trailing_city_and_state_is_stripped(raw, key):
     assert merchant_key(raw) == key
@@ -311,3 +315,20 @@ def test_a_trailing_city_and_state_is_stripped(raw, key):
 ])
 def test_one_place_is_one_merchant_whichever_export_it_came_from(pdf, qfx):
     assert merchant_key(pdf) == merchant_key(qfx)
+
+
+def test_tuition_and_rent_get_readable_names():
+    """Tuition keeps "Tuition" in its name: recurring.py blocks it from being
+    read as a monthly bill by matching that word."""
+    from recurring import _is_blocked
+    assert merchant_key("ACH:UWMSNBURSAROFFC -6082659738") == "UW-MADISON TUITION"
+    assert merchant_key("Uwmsnbursaroffc 6082659738 0001234567 Web ID: Msne000000") == "UW-MADISON TUITION"
+    assert _is_blocked("UW-MADISON TUITION")
+    assert merchant_key("ACH:123 Example St -Rent") == "RENT"
+
+
+@pytest.mark.parametrize("raw,name", [
+    ("SHEIN.COM 844-8022500 CA", "Shein"), ("TEMU.COM MA", "Temu"), ("EBAY O*12-34567-89012", "eBay"),
+])
+def test_common_shops_have_their_own_names(raw, name):
+    assert clean_description(raw) == name

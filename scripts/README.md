@@ -28,13 +28,14 @@ distances doesn't converge.
 ## `verify-contrast.mjs`
 
 Walks the **live rendered app** and measures the real computed contrast of
-every text node on 8 surfaces — sign-in, the calendar dashboard, upload,
+every text node on 9 surfaces — sign-in, the calendar dashboard, upload,
 Statements (with a cell selected), one statement's transactions, a year's
-charts, accounts, and Rules (with a rule's matches open) — compositing the
+charts, accounts, Merchants (with one opened) and Rules (with a rule's matches
+open) — compositing the
 actual background stack (including translucent parents) rather than assuming
 what's behind an element. A page it can't reach counts as a failure, not a
-pass. It does **not** visit Review or Merchants; check those by hand after
-changing their colours.
+pass. It does **not** visit Review; check it by hand after
+changing its colours.
 
 Requires the backend and dev server running (`cd frontend && npm run dev`),
 `playwright` installed, and a login token in `FC_TOKEN`. Exits after printing

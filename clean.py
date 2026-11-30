@@ -80,6 +80,9 @@ KNOWN_MERCHANTS: dict[str, str] = {
     "WALMART":        "Walmart",
     "WHOLEFDS":       "Whole Foods",
     "TRADER JOE":     "Trader Joe's",
+    "SHEIN":          "Shein",
+    "TEMU":           "Temu",
+    "EBAY":           "eBay",
 }
 
 # Sorted longest-first so the most specific key wins when multiple match.
@@ -95,6 +98,8 @@ US_STATES = (
     'AL|AK|AZ|AR|CA|CO|CT|DE|DC|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|'
     'MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY|PR'
 )
+
+_LONE_STATES = '|'.join(c for c in US_STATES.split('|') if c not in {'IN', 'OR', 'ME', 'OK', 'HI', 'CO'})
 
 # Longest alternatives first so the regex engine finds them before shorter ones.
 _CITIES_PAT = (
@@ -211,6 +216,15 @@ def clean_description(raw: str) -> str:
         return "Transfer to Savings"
     if re.match(r'Ach:University Of Wi', raw, re.IGNORECASE):
         return "Paycheck"
+    # The bursar's ACH code, not a name anyone would recognise. "Tuition" stays
+    # in the name on purpose: recurring.py keeps tuition out of recurring
+    # charges by matching it.
+    if re.search(r'UWMSNBURSAROFFC|UW\s*MSN\s*BURSAR', raw, re.IGNORECASE):
+        return "UW-Madison Tuition"
+    # Rent arrives as "<landlord's address> -Rent". The address is the
+    # landlord's, not a merchant name, and stays out of the display.
+    if re.search(r'\s-\s*Rent\s*$', raw, re.IGNORECASE):
+        return "Rent"
     # "ACH: VENMO -PAYMENT" (with a space) is the same Venmo, and keyed apart
     # it missed the saved answer for the rest.
     if re.match(r'Ach:\s*Venmo', raw, re.IGNORECASE):
@@ -295,6 +309,11 @@ def clean_description(raw: str) -> str:
     # merchants with two saved answers. Known cities only: "any word + state"
     # would cut "NEW YORK NY" to "NEW" and eat "VICTORIAS SECRET ONLINE OH".
     s = re.sub(r'\s+' + _CITIES_PAT + r'\s+(?:' + US_STATES + r')\s*$', '', s, flags=re.I)
+    # A state code left on its own at the end ("SHEIN.COM CA", "UBER *TRIP CA"),
+    # usually because the city before it was a web address and went in step 3.
+    # Uppercase only, and never a code that is also a word or an abbreviation
+    # (IN, OR, ME, OK, HI; CO as in "Walgreen Co").
+    s = re.sub(r'(?<=\S)\s+(?:' + _LONE_STATES + r')\s*$', '', s)
     s = re.sub(r'\s*' + _CITIES_PAT + r'\s*$', '', s, flags=re.I)
 
     # Step 5 — final cleanup

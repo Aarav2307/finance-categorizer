@@ -155,11 +155,53 @@ def test_reports_the_totals_a_merchant_row_shows():
     assert result["tracked_total"] == 60.0
 
 
-def test_display_name_is_the_descriptor_the_user_would_recognize():
-    """The key is stripped for grouping; the label should still look like the
-    statement line it came from."""
+def test_display_name_is_the_cleaned_name_the_rest_of_the_app_shows():
+    """It used to be the raw statement line ("AplPay APPLE.COM/BILINTERNET
+    CHARGE"); every other screen shows the cleaned name, so this one does too."""
     txns = (_txns("AplPay APPLE.COM/BILINTERNET CHARGE", [2.99] * 3, category="Subscriptions")
             + _txns("APPLE.COM/BILL", [2.99], category="Subscriptions"))
     m = _merchant(merchants.summarize(txns), "APPLE")
-    assert m["display_name"] == "AplPay APPLE.COM/BILINTERNET CHARGE"
+    assert m["display_name"] == "Apple"
     assert m["count"] == 4          # both descriptors grouped as one merchant
+
+
+# ── Months, habits, bills ─────────────────────────────────────────────────────
+
+def _dated(desc, dated_amounts, category="Dining"):
+    return [{"description": desc, "amount": -a, "date": d, "category": category} for d, a in dated_amounts]
+
+
+def test_twelve_months_of_spending_end_at_this_month():
+    from datetime import date
+    txns = _dated("CAFE", [("11/02/2026", 10.0), ("11/20/2026", 5.0), ("12/05/2025", 7.0), ("11/30/2025", 99.0)])
+    r = merchants.summarize(txns, today=date(2026, 11, 30))
+    assert r["months"][0] == "2025-12" and r["months"][-1] == "2026-11"
+    m = _merchant(r, "CAFE")
+    assert m["series"][0] == 7.0 and m["series"][-1] == 15.0 and sum(m["series"]) == 22.0   # Nov 2025 is outside
+
+
+def test_rising_stopped_and_new():
+    from datetime import date
+    today = date(2026, 11, 30)
+    rising = _dated("RISING CAFE", [(f"{mo:02d}/05/2026", 10.0) for mo in range(1, 9)] + [("11/05/2026", 90.0)])
+    stopped = _dated("STOPPED CAFE", [("02/05/2026", 10.0), ("03/05/2026", 10.0), ("04/05/2026", 10.0)])
+    new = _dated("NEW CAFE", [("10/05/2026", 10.0), ("11/05/2026", 10.0)])
+    steady = _dated("STEADY CAFE", [(f"{mo:02d}/05/2026", 10.0) for mo in range(1, 12)])
+    r = merchants.summarize(rising + stopped + new + steady, today=today)
+    assert {k: _merchant(r, k)["trend"] for k in ("RISING CAFE", "STOPPED CAFE", "NEW CAFE", "STEADY CAFE")} == \
+        {"RISING CAFE": "rising", "STOPPED CAFE": "stopped", "NEW CAFE": "new", "STEADY CAFE": ""}
+
+
+def test_tuition_rent_and_insurance_are_bills_not_shops():
+    txns = (_dated("UW BURSAR", [("09/05/2026", 9000.0)], category="Education")
+            + _dated("LANDLORD", [("09/01/2026", 1400.0)], category="Housing")
+            + _dated("STUDENT HEALTH INSURANCE", [("08/14/2026", 1572.0)], category="Health")
+            + _dated("CAFE", [("09/02/2026", 5.0)]))
+    r = merchants.summarize(txns)
+    assert {m["key"]: m["bill"] for m in r["merchants"]} == {
+        "UW BURSAR": True, "LANDLORD": True, "STUDENT HEALTH INSURANCE": True, "CAFE": False}
+
+
+def test_each_merchant_lists_its_transactions_newest_first():
+    m = _merchant(merchants.summarize(_dated("CAFE", [("01/05/2026", 3.0), ("03/05/2026", 4.0)])), "CAFE")
+    assert [t["date"] for t in m["transactions"]] == ["03/05/2026", "01/05/2026"]

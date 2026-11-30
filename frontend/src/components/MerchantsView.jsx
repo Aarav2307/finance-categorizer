@@ -1,183 +1,277 @@
-import { useState, useEffect, useCallback } from 'react'
-import { motion } from 'framer-motion'
+import { useEffect, useMemo, useState } from 'react'
 import { AlertTriangle } from 'lucide-react'
 import { apiFetch } from '../api'
+import { CATEGORIES, categoryColor } from '../constants'
 import { fmtAmt } from '../format'
 
-const SORTS = [
-  { key: 'total',  label: 'Total spent' },
-  { key: 'count',  label: 'Visits' },
-  { key: 'recent', label: 'Most recent' },
-  { key: 'name',   label: 'Name' },
-]
+// Where you spend, regulars first. Each row carries 12 months of spending in
+// the calendar's red, so a habit that's growing or has stopped shows at a
+// glance. Tuition, rent and insurance sit apart so they don't dwarf everyday
+// merchants; one-time places are a filter away. Click a merchant for its
+// month-by-month spending, every transaction, and its category.
 
-async function fetchMerchants(sortKey) {
-  const res = await apiFetch(`/merchants?sort=${sortKey}`)
-  if (!res.ok) throw new Error('Could not load merchants')
-  return res.json()
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+const GROUPS = [
+  { key: 'regular', label: 'Regulars', test: m => m.count >= 5 },
+  { key: 'occasional', label: 'Occasional', test: m => m.count > 1 && m.count < 5 },
+  { key: 'once', label: 'One-time', test: m => m.count === 1 },
+  { key: 'all', label: 'All', test: () => true },
+]
+const SORTS = [
+  { key: 'total', label: 'Total', fn: (a, b) => b.total - a.total },
+  { key: 'visits', label: 'Visits', fn: (a, b) => b.count - a.count },
+  { key: 'recent', label: 'Recent', fn: (a, b) => (b.last_iso || '').localeCompare(a.last_iso || '') },
+  { key: 'rising', label: 'Rising', fn: (a, b) => change(b) - change(a) },
+]
+const TREND = { rising: 'rising', stopped: 'stopped', new: 'new' }
+
+const money = n => `$${fmtAmt(Math.abs(n), 0)}`
+const cents = n => `$${fmtAmt(Math.abs(n))}`
+const iso = d => (d && d.length === 10 && d[2] === '/' ? `${d.slice(6)}-${d.slice(0, 2)}-${d.slice(3, 5)}` : d || '')
+// How much more per month the last 3 months were than the 9 before.
+const change = m => m.series.slice(9).reduce((a, b) => a + b, 0) / 3 - m.series.slice(0, 9).reduce((a, b) => a + b, 0) / 9
+const monthLabel = ym => MON[+ym.slice(5) - 1]
+
+// Same two-band red as the calendar.
+function heat(r) {
+  if (r <= 0) return 'rgba(25,21,21,0.07)'
+  if (r < 0.2) return `oklch(${(0.9 - 0.16 * r / 0.2).toFixed(3)} 0.05 22)`
+  const t = Math.min(1, (r - 0.2) / 0.8)
+  return `oklch(${(0.6 - 0.22 * t).toFixed(3)} ${(0.1 + 0.05 * t).toFixed(3)} 22)`
 }
 
-/**
- * Spending grouped by merchant, with charges that are unusual for that
- * merchant flagged inline.
- *
- * A flag needs a baseline to mean anything, so most merchants never carry one:
- * across 14 months of real data exactly one charge qualifies. That is the
- * intended behaviour — the rule is deliberately quiet so that when it does
- * speak, it is worth reading.
- */
 export default function MerchantsView() {
   const [data, setData] = useState(null)
+  const [failed, setFailed] = useState(false)
+  const [token, setToken] = useState(0)
+  const [group, setGroup] = useState('regular')
   const [sort, setSort] = useState('total')
-  const [busy, setBusy] = useState(null)
-  const [error, setError] = useState(null)
+  const [category, setCategory] = useState('')
+  const [query, setQuery] = useState('')
+  const [open, setOpen] = useState(null)
+  const [showBills, setShowBills] = useState(false)
+  const [error, setError] = useState('')
 
-  // State is only set in the promise callbacks, after the response arrives.
-  const load = useCallback(sortKey => fetchMerchants(sortKey).then(
-    d => { setData(d); setError(null) },
-    e => setError(e.message),
-  ), [])
+  useEffect(() => {
+    let cancelled = false
+    apiFetch('/merchants?sort=total')
+      .then(r => { if (!r.ok) throw new Error(); return r.json() })
+      .then(d => { if (!cancelled) { setData(d); setFailed(false) } })
+      .catch(() => { if (!cancelled) setFailed(true) })
+    return () => { cancelled = true }
+  }, [token])
+  const reload = () => setToken(t => t + 1)
 
-  useEffect(() => { load(sort) }, [sort, load])
-
-  // No optimistic update: the dismissal changes a server-side count, and
-  // refetching keeps this view and the stored state from drifting apart.
-  async function dismiss(key, undo) {
-    setBusy(key)
-    try {
-      const res = await apiFetch(
-        undo ? `/merchants/dismiss?key=${encodeURIComponent(key)}` : '/merchants/dismiss',
-        undo
-          ? { method: 'DELETE' }
-          : {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ key }),
-            },
-      )
-      if (!res.ok) throw new Error('Could not save that')
-      await load(sort)
-    } catch (e) {
-      setError(e.message)
-    } finally {
-      setBusy(null)
-    }
+  async function act(url, method, body) {
+    setError('')
+    const res = await apiFetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) })
+    if (!res.ok) { setError('That couldn’t be saved. Try again.'); return }
+    reload()
   }
 
-  const { merchants = [], anomaly_count = 0, tracked_total = 0 } = data || {}
+  const all = useMemo(() => (data?.merchants || []).map(m => ({ ...m, last_iso: iso(m.last_seen) })), [data])
+  const everyday = all.filter(m => !m.bill)
+  const bills = all.filter(m => m.bill)
+  const cats = [...new Set(everyday.flatMap(m => m.categories))].sort()
+
+  if (failed) {
+    return (
+      <div className="mc-page">
+        <h1 className="st-title">Merchants</h1>
+        <div className="cal-error" role="alert"><p>Merchants couldn&rsquo;t be loaded. The server may not be running.</p>
+          <button type="button" className="cal-btn" onClick={reload}>Try again</button></div>
+      </div>
+    )
+  }
+  if (!data) return <div className="mc-page"><h1 className="st-title">Merchants</h1><p className="st-lede muted">Loading…</p></div>
+  if (all.length === 0) {
+    return <div className="mc-page"><h1 className="st-title">Merchants</h1><p className="st-lede">No spending yet. Upload a statement and the places you spend will show up here.</p></div>
+  }
+
+  const q = query.trim().toLowerCase()
+  const g = GROUPS.find(x => x.key === group)
+  const rows = everyday
+    .filter(g.test)
+    .filter(m => !category || m.categories.includes(category))
+    .filter(m => !q || m.display_name.toLowerCase().includes(q))
+    .sort(SORTS.find(s => s.key === sort).fn)
+  const yearSpend = everyday.reduce((s, m) => s + m.series.reduce((a, b) => a + b, 0), 0)
+  const once = everyday.filter(m => m.count === 1)
 
   return (
-    <div className="accounts-view">
+    <div className="mc-page">
+      <h1 className="st-title">Merchants</h1>
+      <p className="st-lede">
+        <b>{all.length} places.</b> {money(yearSpend)} of everyday spending in the last 12 months.
+        Tuition, rent and insurance are listed separately below.
+      </p>
 
-      <motion.div
-        className="accounts-content wide"
-        initial={{ opacity: 0, y: 10 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.22, ease: 'easeOut' }}
-      >
-        <div className="accounts-heading">
-          <h1>Merchants</h1>
-          <p className="accounts-subtitle">
-            {data
-              ? `${merchants.length} merchants · $${fmtAmt(tracked_total)} tracked`
-              : 'Loading…'}
-            {anomaly_count > 0 && (
+      <div className="mc-tools">
+        <label className="sr-only" htmlFor="mc-search">Search merchants</label>
+        <input id="mc-search" type="search" placeholder="Search merchants" value={query} onChange={e => setQuery(e.target.value)} />
+        <div className="mc-seg" role="group" aria-label="Show">
+          {GROUPS.map(x => (
+            <button key={x.key} type="button" className={group === x.key ? 'on' : ''} aria-pressed={group === x.key}
+              onClick={() => setGroup(x.key)}>{x.label} <span>{everyday.filter(x.test).length}</span></button>
+          ))}
+        </div>
+        <label className="sr-only" htmlFor="mc-cat">Category</label>
+        <select id="mc-cat" className="mc-cat" value={category} onChange={e => setCategory(e.target.value)}>
+          <option value="">All categories</option>
+          {cats.map(c => <option key={c} value={c}>{c}</option>)}
+        </select>
+        <div className="mc-sorts" role="group" aria-label="Sort by">
+          Sort:
+          {SORTS.map(s => (
+            <button key={s.key} type="button" className={sort === s.key ? 'on' : ''} aria-pressed={sort === s.key} onClick={() => setSort(s.key)}>{s.label}</button>
+          ))}
+        </div>
+      </div>
+
+      {error && <p className="label-edit-error" role="alert">{error}</p>}
+
+      <div className="cal-table-wrap">
+        <table className="cal-table mc-table">
+          <caption className="sr-only">Merchants</caption>
+          <thead>
+            <tr>
+              <th scope="col">Merchant</th><th scope="col">Category</th><th scope="col" className="num">Visits</th>
+              <th scope="col" className="num">Total</th><th scope="col" className="num">Typical</th>
+              <th scope="col">{monthLabel(data.months[0])} → {monthLabel(data.months[11])}</th><th scope="col"><span className="sr-only">Trend</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.length === 0 && <tr><td colSpan={7} className="muted">No merchant matches.</td></tr>}
+            {rows.map(m => (
+              <MerchantRow key={m.key} m={m} months={data.months} open={open === m.key}
+                onToggle={() => setOpen(o => (o === m.key ? null : m.key))} act={act} />
+            ))}
+            {group === 'regular' && once.length > 0 && !q && !category && (
+              <tr className="mc-fold"><td colSpan={7}>
+                <button type="button" className="cal-inline-link" onClick={() => setGroup('once')}>
+                  {once.length} one-time places
+                </button>, {money(once.reduce((s, m) => s + m.total, 0))} in total
+              </td></tr>
+            )}
+            {bills.length > 0 && !q && (
               <>
-                {' · '}
-                <span className="merchant-anomaly-count">
-                  <AlertTriangle size={13} aria-hidden="true" />
-                  {anomaly_count} unusual {anomaly_count === 1 ? 'charge' : 'charges'}
-                </span>
+                <tr className="mc-fold"><td colSpan={7}>
+                  <button type="button" className="cal-inline-link" aria-expanded={showBills} onClick={() => setShowBills(v => !v)}>
+                    Bills and school
+                  </button>: {bills.slice(0, 3).map(b => `${b.display_name} ${money(b.total)}`).join(' · ')}
+                  {bills.length > 3 && ` · and ${bills.length - 3} more`}
+                </td></tr>
+                {showBills && bills.map(m => (
+                  <MerchantRow key={m.key} m={m} months={data.months} open={open === m.key}
+                    onToggle={() => setOpen(o => (o === m.key ? null : m.key))} act={act} />
+                ))}
               </>
             )}
-          </p>
-        </div>
-
-        {error && <p className="dash-empty" role="alert">{error}</p>}
-
-        {data && merchants.length === 0 && (
-          <p className="dash-empty">No merchant spending yet. Upload a statement to get started.</p>
-        )}
-
-        {merchants.length > 0 && (
-          <>
-            <div className="merchant-sorts" role="group" aria-label="Sort merchants">
-              {SORTS.map(s => (
-                <button
-                  key={s.key}
-                  className={`type-pill ${sort === s.key ? 'active' : ''}`}
-                  onClick={() => setSort(s.key)}
-                  aria-pressed={sort === s.key}
-                >
-                  {s.label}
-                </button>
-              ))}
-            </div>
-
-            <div className="merchant-table-wrap">
-              <table className="merchant-table">
-                <thead>
-                  <tr>
-                    <th scope="col">Merchant</th>
-                    <th scope="col" className="num">Visits</th>
-                    <th scope="col" className="num">Total</th>
-                    <th scope="col" className="num">Average</th>
-                    <th scope="col" className="num">Last seen</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {merchants.map(m => (
-                    <MerchantRow key={m.key} m={m} busy={busy} onDismiss={dismiss} />
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </>
-        )}
-      </motion.div>
+          </tbody>
+        </table>
+      </div>
     </div>
   )
 }
 
-function MerchantRow({ m, busy, onDismiss }) {
-  const flagged = m.anomalies.filter(a => !a.dismissed)
-  const dismissed = m.anomalies.filter(a => a.dismissed)
+function Strip({ series, months }) {
+  const max = Math.max(...series, 1)
+  return (
+    <span className="mc-strip" aria-hidden="true">
+      {series.map((v, i) => (
+        <i key={i} title={`${monthLabel(months[i])}: ${cents(v)}`}
+          style={{ height: v ? Math.max(5, 26 * v / max) : 3, background: heat(v / max) }} />
+      ))}
+    </span>
+  )
+}
 
+function MerchantRow({ m, months, open, onToggle, act }) {
+  const flagged = m.anomalies.filter(a => !a.dismissed)
   return (
     <>
-      <tr className={flagged.length > 0 ? 'merchant-row flagged' : 'merchant-row'}>
+      <tr className={`mc-row${open ? ' open' : ''}`} onClick={onToggle}>
         <td>
-          <span className="merchant-name">{m.display_name}</span>
-          {m.categories.length > 0 && (
-            <span className="merchant-cats">{m.categories.join(' · ')}</span>
-          )}
+          <button type="button" className="mc-name" aria-expanded={open} onClick={e => { e.stopPropagation(); onToggle() }}>
+            {m.display_name}
+          </button>
+          {flagged.length > 0 && <AlertTriangle size={13} className="mc-flag" aria-label={`${flagged.length} unusual charge`} />}
         </td>
+        <td className="mc-cats"><i style={{ background: categoryColor(m.categories[0]) }} aria-hidden="true" />{m.categories.join(', ')}</td>
         <td className="num">{m.count}</td>
-        <td className="num">${fmtAmt(m.total)}</td>
-        <td className="num">${fmtAmt(m.average)}</td>
-        <td className="num muted">{m.last_seen || '—'}</td>
+        <td className="num"><b>{money(m.total)}</b></td>
+        <td className="num muted">{cents(m.median)}</td>
+        <td><Strip series={m.series} months={months} /></td>
+        <td>{m.trend && <span className={`mc-tag ${m.trend}`}>{TREND[m.trend]}</span>}</td>
       </tr>
-
-      {[...flagged, ...dismissed].map(a => (
-        <tr key={a.key} className="merchant-anomaly-row">
-          <td colSpan={5}>
-            <div className="merchant-anomaly">
-              <AlertTriangle size={13} aria-hidden="true" className="merchant-anomaly-icon" />
-              <span className={a.dismissed ? 'merchant-anomaly-text dismissed' : 'merchant-anomaly-text'}>
-                {a.date} — <strong>${fmtAmt(a.amount)}</strong> against a usual ${fmtAmt(a.usual)}
-              </span>
-              {!a.dismissed && <span className="dash-delta-badge up">{a.times_usual}×</span>}
-              <button
-                className="settle-btn merchant-dismiss"
-                disabled={busy === a.key}
-                onClick={() => onDismiss(a.key, a.dismissed)}
-              >
-                {busy === a.key ? '…' : a.dismissed ? 'Restore' : 'Dismiss'}
-              </button>
-            </div>
-          </td>
-        </tr>
-      ))}
+      {open && (
+        <tr className="mc-detail"><td colSpan={7}><MerchantDetail m={m} months={months} act={act} /></td></tr>
+      )}
     </>
   )
 }
+
+function MerchantDetail({ m, months, act }) {
+  const [all, setAll] = useState(false)
+  const max = Math.max(...m.series, 1)
+  const txns = all ? m.transactions : m.transactions.slice(0, 8)
+  const category = m.saved_category || m.categories[0]
+
+  return (
+    <div className="mc-det">
+      <div>
+        <h3>{m.display_name}, month by month</h3>
+        <p className="mc-det-text">
+          {m.categories.join(', ')} · {m.count} visit{m.count === 1 ? '' : 's'} since {m.first_seen}
+          {m.accounts.length > 0 && <> · on {m.accounts.join(' and ')}</>}
+        </p>
+        <div className="mc-bars">
+          {m.series.map((v, i) => (
+            <div key={i}>
+              <span>{v ? money(v) : ''}</span>
+              <i style={{ height: v ? Math.max(4, 64 * v / max) : 2, background: heat(v / max) }} />
+              <span>{monthLabel(months[i])}</span>
+            </div>
+          ))}
+        </div>
+        <p className="mc-det-text" style={{ marginTop: '1rem' }}>Category for every {m.display_name} charge</p>
+        <span className="ru-select">
+          <i style={{ background: categoryColor(category) }} aria-hidden="true" />
+          <select value={category} aria-label={`Category for ${m.display_name}`}
+            onChange={e => act('/cache', 'PATCH', { key: m.key, category: e.target.value })}>
+            {CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
+          </select>
+        </span>
+        <p className="mc-hint">{m.saved_category ? 'Your saved answer, the same one as on Rules.' : 'Choosing one saves an answer for this merchant, as on Rules.'}</p>
+        {m.anomalies.map(a => (
+          <div key={a.key} className={`mc-unusual${a.dismissed ? ' dismissed' : ''}`}>
+            <AlertTriangle size={13} aria-hidden="true" />
+            <span>{a.date}: <b>{cents(a.amount)}</b>, about {a.times_usual}× the usual {cents(a.usual)}{a.dismissed && ' (dismissed)'}</span>
+            <button type="button" className="cal-inline-link"
+              onClick={() => (a.dismissed
+                ? act(`/merchants/dismiss?key=${encodeURIComponent(a.key)}`, 'DELETE')
+                : act('/merchants/dismiss', 'POST', { key: a.key }))}>
+              {a.dismissed ? 'Restore' : 'Dismiss'}
+            </button>
+          </div>
+        ))}
+      </div>
+      <div>
+        <h3>Transactions</h3>
+        {txns.map((t, i) => (
+          <div key={i} className="mc-tx">
+            <span className="muted">{t.date}</span>
+            <span>{t.account || ''}{t.category !== category && <span className="muted"> · {t.category}</span>}</span>
+            <span className="num">−{cents(t.amount)}</span>
+          </div>
+        ))}
+        {m.transactions.length > 8 && (
+          <button type="button" className="cal-inline-link mc-more" onClick={() => setAll(v => !v)}>
+            {all ? 'Show fewer' : `Show all ${m.transactions.length}`}
+          </button>
+        )}
+      </div>
+    </div>
+  )
+}
+

@@ -78,8 +78,22 @@ def test_changing_and_forgetting_a_saved_answer():
     assert rows[0]["category"] == "Groceries"
     # Changing your own answer isn't a model error, so nothing is logged.
     assert not main.CORRECTIONS_LOG_PATH.exists() or json.loads(main.CORRECTIONS_LOG_PATH.read_text()) == []
-    assert client.patch("/cache", headers=auth, json={"key": "NOT SAVED", "category": "Dining"}).status_code == 404
+    assert client.patch("/cache", headers=auth, json={"key": "NOT A MERCHANT", "category": "Dining"}).status_code == 404
+    # A merchant in your statements with no saved answer yet gets one.
+    assert client.patch("/cache", headers=auth, json={"key": "CHIPOTLE", "category": "Groceries"}).status_code == 200
+    assert json.loads(main.CACHE_PATH.read_text())["CHIPOTLE"]["category"] == "Groceries"
 
     r = client.delete("/cache", headers=auth, params={"key": "TACO BELL"})
     assert r.status_code == 200 and "before-delete-answer" in r.json()["backup"]
     assert "TACO BELL" not in json.loads(main.CACHE_PATH.read_text())
+
+
+def test_merchants_show_their_saved_answer_and_can_get_one():
+    _setup()
+    client, auth = _client()
+    m = {x["key"]: x for x in client.get("/merchants", headers=auth).json()["merchants"]}
+    assert m["TACO BELL"]["saved_category"] == "Dining"
+    assert m["CHIPOTLE"]["saved_category"] is None
+    client.patch("/cache", headers=auth, json={"key": "CHIPOTLE", "category": "Groceries"})
+    m = {x["key"]: x for x in client.get("/merchants", headers=auth).json()["merchants"]}
+    assert m["CHIPOTLE"]["saved_category"] == "Groceries" and m["CHIPOTLE"]["categories"] == ["Groceries"]

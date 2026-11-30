@@ -2139,14 +2139,18 @@ class SavedAnswerPayload(BaseModel):
 
 @app.patch("/cache")
 def change_saved_answer(payload: SavedAnswerPayload, _: str = Depends(require_auth)):
-    """Change a merchant's saved answer. Every transaction from that merchant
-    follows it on the next read. Not logged as a model error: it's you
-    changing your own answer, not a correction of a guess."""
+    """Set or change a merchant's saved answer. Every transaction from that
+    merchant follows it on the next read. Not logged as a model error: it's
+    you deciding, not a correction of a guess."""
     if payload.category not in ALLOWED:
         raise HTTPException(400, f"Category must be one of: {', '.join(sorted(ALLOWED))}")
     cache = load_cache(CACHE_PATH)
-    if payload.key not in cache:
-        raise HTTPException(404, "No saved answer for that merchant")
+    # A merchant with no saved answer yet (Merchants lets you set one) must be
+    # one that actually appears in your statements: a key that matches nothing
+    # would be a saved answer for no transaction.
+    if payload.key not in cache and not any(
+            merchant_key(t.get("description", "")) == payload.key for t in _load_all_transactions()):
+        raise HTTPException(404, "No merchant by that name in your statements")
     cache[payload.key] = {"category": payload.category, "source": "user_correction", "confidence": 1.0}
     save_cache(CACHE_PATH, cache)
     return {"status": "saved", "key": payload.key, "category": payload.category}
@@ -2171,6 +2175,12 @@ def get_merchants(sort: str = Query(default="total"), _: str = Depends(require_a
     merchant flagged inline.
     """
     result = merchants.summarize(_load_all_transactions(), load_anomaly_dismissals())
+    # The merchant's saved answer, if it has one, so its category can be
+    # changed from here the same way as on Rules.
+    cache = load_cache(CACHE_PATH)
+    for m in result["merchants"]:
+        entry = cache.get(m["key"])
+        m["saved_category"] = get_category_from_cache(entry) if entry and not is_provisional(entry) else None
 
     keys = {
         "total":  lambda m: -m["total"],

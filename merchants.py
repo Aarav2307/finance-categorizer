@@ -37,7 +37,9 @@ import statistics
 from collections import defaultdict
 from typing import Iterable, Optional
 
-from clean import merchant_key
+from datetime import date
+
+from clean import clean_description, merchant_key
 from recurring import _is_blocked
 
 
@@ -137,9 +139,40 @@ def _find_anomalies(
     return found
 
 
+# Not where you shop but what you owe: kept apart so tuition and rent don't
+# dwarf every everyday merchant.
+BILL_CATEGORIES = frozenset({'Education', 'Housing'})
+
+# A change of habit, from the last 3 months against the 9 before.
+RISING_FACTOR = 1.6        # 60% more per month…
+RISING_MIN = 15.00         # …and at least $15 a month more
+
+
+def _months_ending(today: date, n: int = 12) -> list[str]:
+    out, y, m = [], today.year, today.month
+    for _ in range(n):
+        out.append(f"{y}-{m:02d}")
+        y, m = (y - 1, 12) if m == 1 else (y, m - 1)
+    return out[::-1]
+
+
+def _trend(series: list[float], count: int) -> str:
+    """'rising' | 'stopped' | 'new' | '' from 12 monthly totals, oldest first."""
+    before, recent = series[:9], series[9:]
+    before_avg, recent_avg = sum(before) / 9, sum(recent) / 3
+    if count >= 3 and sum(before) > 0 and sum(recent) == 0:
+        return 'stopped'
+    if sum(before) == 0 and sum(recent) > 0 and count >= 2:
+        return 'new'
+    if before_avg > 0 and recent_avg > before_avg * RISING_FACTOR and recent_avg - before_avg >= RISING_MIN:
+        return 'rising'
+    return ''
+
+
 def summarize(
     transactions: list[dict],
     dismissals: Optional[Iterable[str]] = None,
+    today: Optional[date] = None,
 ) -> dict:
     """
     Aggregate spending by merchant, newest activity first within each sort.
@@ -148,6 +181,7 @@ def summarize(
     where anomaly_count counts only anomalies the user has not dismissed.
     """
     dismissed = set(dismissals or ())
+    months = _months_ending(today or date.today())
 
     groups: dict[str, list[dict]] = defaultdict(list)
     for t in _spend_rows(transactions):
@@ -160,12 +194,21 @@ def summarize(
         amounts = [abs(float(t['amount'])) for t in rows]
         median = statistics.median(amounts)
 
-        # Most frequent raw descriptor, so the display name is something the
-        # user recognises from their statement rather than the stripped key.
+        # The cleaned name the rest of the app shows ("Raising Cane's"), taken
+        # from the most frequent descriptor. The raw text ("AplPay RAISING
+        # CANESMADISON") is what this page used to show.
         counts: dict[str, int] = defaultdict(int)
         for t in rows:
             counts[t.get('description', '')] += 1
-        display_name = max(counts, key=counts.__getitem__)
+        display_name = clean_description(max(counts, key=counts.__getitem__))
+
+        monthly: dict[str, float] = defaultdict(float)
+        for t in rows:
+            iso = date_sort_key(t.get('date'))
+            if iso:
+                monthly[iso[:7]] += abs(float(t['amount']))
+        series = [round(monthly.get(mo, 0.0), 2) for mo in months]
+        categories = sorted({t.get('category') for t in rows if t.get('category')})
 
         eligible = (
             len(rows) >= MIN_OCCURRENCES
@@ -188,7 +231,15 @@ def summarize(
             'max':           round(max(amounts), 2),
             'first_seen':    dates[0] if dates else None,
             'last_seen':     dates[-1] if dates else None,
-            'categories':    sorted({t.get('category') for t in rows if t.get('category')}),
+            'categories':    categories,
+            'series':        series,
+            'trend':         _trend(series, len(rows)),
+            'bill':          bool(set(categories) & BILL_CATEGORIES) or 'INSURANCE' in key,
+            'transactions':  [
+                {'date': t.get('date'), 'amount': round(abs(float(t['amount'])), 2),
+                 'account': t.get('account_name'), 'category': t.get('category')}
+                for t in sorted(rows, key=lambda t: date_sort_key(t.get('date')), reverse=True)
+            ],
             'accounts':      sorted({t.get('account_name') for t in rows if t.get('account_name')}),
             'anomalies':     anomalies,
         })
@@ -200,4 +251,5 @@ def summarize(
             1 for m in merchants for a in m['anomalies'] if not a['dismissed']
         ),
         'tracked_total': round(sum(m['total'] for m in merchants), 2),
+        'months':        months,
     }
