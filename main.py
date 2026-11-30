@@ -140,6 +140,24 @@ app.add_middleware(
 )
 
 
+# Only answer to this computer's own names. The server listens on localhost,
+# but a web page you visit can re-point its own domain at 127.0.0.1 ("DNS
+# rebinding") and then talk to this API as if it were that site — CORS can't
+# stop it, because to the browser it IS that site. The Host header still says
+# the page's domain, so that's what is checked. Read per request, so tests
+# can add TestClient's "testserver".
+ALLOWED_HOSTS = {"localhost", "127.0.0.1", "[::1]", "::1"}
+
+
+def _host_allowed(host: str) -> bool:
+    host = host.strip().lower()
+    if host.startswith("["):                      # [::1]:8000
+        name = host[: host.find("]") + 1] if "]" in host else host
+    else:
+        name = host.rsplit(":", 1)[0] if host.count(":") == 1 else host
+    return name in ALLOWED_HOSTS
+
+
 # One request that writes at a time. Every write is a load-change-save of a
 # whole file, so two at once (two Review corrections) each saved their own copy
 # and the later one dropped the other's change. Reads aren't held: every save
@@ -162,6 +180,15 @@ async def one_write_at_a_time(request, call_next):
         return await call_next(request)
     finally:
         write_lock.release()
+
+
+@app.middleware("http")
+async def only_this_computer(request, call_next):
+    # Registered after the write lock, so it runs first: a foreign request is
+    # turned away before it can take the lock or trigger a backup.
+    if not _host_allowed(request.headers.get("host", "")):
+        return JSONResponse(status_code=400, content={"detail": "Unknown host."})
+    return await call_next(request)
 
 
 @app.exception_handler(DataFileError)
@@ -218,9 +245,14 @@ def require_auth(credentials: HTTPAuthorizationCredentials = Security(bearer_sch
         email: str = payload.get("sub")
         if not email:
             raise HTTPException(401, "Invalid token")
-        return email
     except JWTError:
         raise HTTPException(401, "Invalid or expired token")
+    # Every account sees all the data, so a token is only as good as the
+    # account behind it: removing an account has to end its logins now, not
+    # when its token expires up to TOKEN_EXPIRE_DAYS later.
+    if not any(u["email"] == email.lower() for u in load_users()):
+        raise HTTPException(401, "This account no longer exists")
+    return email
 
 # ── Auth endpoints (no auth required) ─────────────────────────────────────────
 
@@ -231,25 +263,67 @@ class RegisterPayload(BaseModel):
     phone: str = ""
     password: str
 
+_EMAIL_RE = re.compile(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
+MIN_PASSWORD_LEN = 8
+
+
+def _registration_open() -> bool:
+    """Sign-up only creates the first account. Every account sees all of the
+    data, so anyone able to sign up later could read everything."""
+    return not load_users()
+
+
+@app.get("/auth/status")
+def auth_status():
+    return {"registration_open": _registration_open()}
+
+
 @app.post("/register")
 def register(payload: RegisterPayload):
+    if not _registration_open():
+        raise HTTPException(403, "Sign-ups are closed. Add an account on this computer "
+                                 "with `python manage_users.py add`.")
+    email = payload.email.strip().lower()
+    if not _EMAIL_RE.match(email):
+        raise HTTPException(400, "Enter a valid email address.")
+    if len(payload.password) < MIN_PASSWORD_LEN:
+        raise HTTPException(400, f"Use a password of at least {MIN_PASSWORD_LEN} characters.")
+    if not payload.first_name.strip() or not payload.last_name.strip():
+        raise HTTPException(400, "Enter your first and last name.")
     users = load_users()
-    if any(u["email"].lower() == payload.email.lower() for u in users):
-        raise HTTPException(400, "An account with that email already exists")
     users.append({
-        "email": payload.email.lower(),
-        "first_name": payload.first_name,
-        "last_name": payload.last_name,
-        "phone": payload.phone,
+        "email": email,
+        "first_name": payload.first_name.strip(),
+        "last_name": payload.last_name.strip(),
+        "phone": payload.phone.strip(),
         "hashed_password": hash_password(payload.password),
     })
     save_users(users)
     # Auto-login: return token immediately after registration
-    token = create_token(payload.email.lower())
     return {
-        "token": token,
-        "user": {"email": payload.email, "first_name": payload.first_name, "last_name": payload.last_name},
+        "token": create_token(email),
+        "user": {"email": email, "first_name": payload.first_name.strip(),
+                 "last_name": payload.last_name.strip()},
     }
+
+
+# Wrong passwords per email: after MAX_FAILED_LOGINS within the window, /login
+# refuses until the window passes. In memory, so a restart clears it — enough
+# to make guessing slow, which is the point. Unknown emails are counted the
+# same way, so the response never says whether an account exists.
+MAX_FAILED_LOGINS = 5
+LOGIN_WINDOW = timedelta(minutes=15)
+_failed_logins: dict[str, list[datetime]] = {}
+
+
+def _check_login_throttle(email: str, now: datetime) -> None:
+    recent = [t for t in _failed_logins.get(email, []) if now - t < LOGIN_WINDOW]
+    _failed_logins[email] = recent
+    if len(recent) >= MAX_FAILED_LOGINS:
+        wait = LOGIN_WINDOW - (now - recent[0])
+        minutes = max(1, int(wait.total_seconds() // 60) + 1)
+        raise HTTPException(429, f"Too many attempts. Try again in {minutes} minute"
+                                 f"{'' if minutes == 1 else 's'}.")
 
 
 class LoginPayload(BaseModel):
@@ -258,11 +332,16 @@ class LoginPayload(BaseModel):
 
 @app.post("/login")
 def login(payload: LoginPayload):
+    email = payload.email.strip().lower()
+    now = datetime.now(timezone.utc)
+    _check_login_throttle(email, now)
     users = load_users()
-    user = next((u for u in users if u["email"] == payload.email.lower()), None)
+    user = next((u for u in users if u["email"] == email), None)
     if not user or not verify_password(payload.password, user["hashed_password"]):
+        _failed_logins.setdefault(email, []).append(now)
         raise HTTPException(401, "Incorrect email or password")
-    token = create_token(payload.email.lower())
+    _failed_logins.pop(email, None)
+    token = create_token(email)
     return {
         "token": token,
         "user": {"email": user["email"], "first_name": user["first_name"], "last_name": user["last_name"]},

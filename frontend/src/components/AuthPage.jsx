@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { setAuth, apiFetch } from '../api'
 
 export default function AuthPage({ onAuth }) {
@@ -7,6 +7,23 @@ export default function AuthPage({ onAuth }) {
   const [error, setError] = useState(null)
   const [shakeKey, setShakeKey] = useState(0)
   const [loading, setLoading] = useState(false)
+  // Sign-up only creates the first account (every account sees all the data);
+  // after that the server refuses it, so the tab isn't offered. null = asking.
+  const [registrationOpen, setRegistrationOpen] = useState(null)
+
+  useEffect(() => {
+    let cancelled = false
+    apiFetch('/auth/status')
+      .then(res => res.json())
+      .then(data => {
+        if (cancelled) return
+        setRegistrationOpen(Boolean(data.registration_open))
+        // With no account yet, signing up is the only thing that can work.
+        if (data.registration_open) setMode('register')
+      })
+      .catch(() => { if (!cancelled) setRegistrationOpen(false) })
+    return () => { cancelled = true }
+  }, [])
 
   function update(field, value) {
     setError(null)
@@ -52,6 +69,7 @@ export default function AuthPage({ onAuth }) {
         <h1 className="auth-title">Finance Categorizer</h1>
         <p className="auth-subtitle">Your personal spending tracker — 100% local</p>
 
+        {registrationOpen && (
         <div className="auth-tabs">
           <button
             className={mode === 'login' ? 'auth-tab active' : 'auth-tab'}
@@ -68,6 +86,7 @@ export default function AuthPage({ onAuth }) {
             Register
           </button>
         </div>
+        )}
 
         <form key={shakeKey} className={`auth-form${error ? ' auth-form-error' : ''}`} onSubmit={handleSubmit}>
           {mode === 'register' && (
@@ -137,9 +156,9 @@ export default function AuthPage({ onAuth }) {
               aria-describedby={mode === 'register' ? 'password-hint' : (error ? 'auth-error' : undefined)}
               aria-invalid={error ? 'true' : 'false'}
               required
-              minLength={6}
+              minLength={mode === 'register' ? 8 : undefined}
             />
-            {mode === 'register' && <p id="password-hint" className="auth-field-hint">At least 6 characters.</p>}
+            {mode === 'register' && <p id="password-hint" className="auth-field-hint">At least 8 characters.</p>}
           </div>
 
           {mode === 'register' && (
@@ -155,7 +174,7 @@ export default function AuthPage({ onAuth }) {
                 aria-describedby={error ? 'auth-error' : undefined}
                 aria-invalid={error ? 'true' : 'false'}
                 required
-                minLength={6}
+                minLength={8}
               />
             </div>
           )}

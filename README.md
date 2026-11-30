@@ -161,6 +161,25 @@ description language is tested by re-describing two existing layouts — UWCU
 credit card and Chase checking — and requiring the same rows as their
 hand-written parsers on every real statement.
 
+## Accounts
+
+There is one set of data, and **every account sees all of it** — statements,
+answers, Settle Up decisions, rules. So:
+
+- **Sign-up only creates the first account.** After that `/register` is closed,
+  and the login page stops offering it.
+- **More accounts are added on this computer, deliberately:**
+  `python manage_users.py add EMAIL FIRST LAST` (asks for the password),
+  `python manage_users.py remove EMAIL` (backs up first), `python manage_users.py list`.
+- **A removed account is locked out at once:** every request checks the
+  account still exists, rather than trusting its token until it expires.
+- **Only this computer's names are answered** (`localhost`, `127.0.0.1`,
+  `[::1]`). A web page can re-point its own domain at your machine ("DNS
+  rebinding") and reach a local server as if it were that site; its Host
+  header gives it away, and it gets a 400.
+- **Guessing is slowed:** after 5 wrong passwords for an email within 15
+  minutes, login is refused for that email until the window passes.
+
 ## Backups and restore
 
 Everything you've entered — statements, saved answers, Settle Up decisions,

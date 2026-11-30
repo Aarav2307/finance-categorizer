@@ -60,6 +60,16 @@ def isolate_user_data(request, monkeypatch, tmp_path):
         if hasattr(main, name):
             monkeypatch.setattr(main, name, tmp_path / f"{name.lower()}.json", raising=False)
 
+    # A token only works for an account that exists, so the made-up emails
+    # tests sign tokens for get accounts in the temp users file. TestClient
+    # calls itself "testserver", which the Host check must accept.
+    from store import write_json
+    write_json(main.USERS_PATH, {"users": [
+        {"email": e, "first_name": "Test", "last_name": "User", "phone": "",
+         "hashed_password": "unused"} for e in ("t@t.com", "gate@test.com")]})
+    monkeypatch.setattr(main, "ALLOWED_HOSTS", main.ALLOWED_HOSTS | {"testserver"})
+    monkeypatch.setattr(main, "_failed_logins", {})
+
     # Made-up Zelle contacts: the real list is in gitignored zelle_contacts.json,
     # and tests must pass the same on a fresh clone that has no such file.
     import clean
