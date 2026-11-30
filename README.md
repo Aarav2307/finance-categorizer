@@ -8,14 +8,14 @@ An AI-powered personal finance tool that automatically categorizes bank transact
 
 - Automatic categorization via a 3-tier pipeline: cache → regex rules → local LLM
 - Supports CSV and PDF uploads from UWCU (bank **and credit card**), AMEX, Chase, and Wells Fargo — including scanned statements (OCR fallback)
-- **Every parse is proven complete.** Statements print their own totals, so a parse is checked arithmetically against them and an upload that doesn't add up is refused rather than silently saved
+- **Parses are checked against the statement's own arithmetic.** Where a statement prints totals or balances, the parse must add up to them, and an upload that doesn't is refused rather than silently saved. UWCU bank and credit card statements are proven complete this way; Chase and Wells Fargo statements are checked only as far as their layout allows, and CSV uploads aren't checked at all (see [How a statement is read](#how-a-statement-is-read-and-how-you-know-its-right))
 - Recurring subscription and bill detection, including **lapsed subscriptions** (cancelled, or a payment that failed quietly) and **price increases**. Tuition and other per-term billing is deliberately excluded — its installments imply a cadence it doesn't really have
 - **Settle Up** — peer transfers (Zelle) are not treated as income; money friends send back reduces what you actually spent, and large transfers are surfaced for you to classify rather than guessed at
-- **Months with no activity are kept**, so the archive reads as a continuous run instead of showing a gap. Only stored when emptiness is *proven* — nothing in the text looks like a transaction, and the statement opened and closed on the same balance
-- Duplicate detection on upload — the same statement, or an overlapping statement period, won't double-count
+- **Months with no activity are kept**, so the archive reads as a continuous run instead of showing a gap. Stored only when nothing in the text looks like a transaction, and — where the statement prints an opening and closing balance — the two agree. A statement that prints no balances can't prove it, and is kept anyway
+- Duplicate detection on upload — the exact same file is refused, so it can't double-count. A *different* statement whose period overlaps one already imported is saved, and the rows it shares with history are listed on upload for you to check
 - **Merchants view** — spending grouped by merchant, with charges that are unusual *for that merchant* flagged inline and dismissable
 - **Review queue** — every category the model guessed at, grouped by merchant, with a count in the nav. Confirming or changing one settles that merchant everywhere it appears
-- **Categorizer report** — which tier categorized what, how often the model was wrong (a floor, not a rate — only mistakes you caught are counted), and one-click rules that fix repeated mistakes. Your rules run ahead of the built-in table; a saved correction for an exact description still beats both
+- **Categorizer report** — which tier categorized what, how often the model was wrong (a floor, not a rate — only mistakes you caught are counted), and one-click rules that fix repeated mistakes. Your rules run ahead of the built-in table and ahead of any model guess the app remembered; a correction you saved for that merchant still beats them all
 - Monthly spending charts with category breakdown
 - Credit card billing cycle support (configurable per card)
 - Multi-account tracking
@@ -135,7 +135,8 @@ Proof comes from the statement itself:
 | Credit card | `Previous Balance − Payments + Purchases = New Balance`, and parsed charges/credits against the printed totals |
 | Bank (running balance) | each row's amount against the balance printed beside it, and — where the statement prints an account summary (UWCU) — each account's last balance against its printed closing balance, which is what catches a row dropped from the end of a section. Without a summary (Chase) the parse is consistent but not proven complete, and the report says so |
 | Anything else | a document full of transaction-shaped lines that parsed to nothing is a parser failure, not an empty statement |
-| A quiet month | zero transactions is accepted only when the opening and closing balances agree — money that moved must have rows explaining it |
+| A quiet month | zero transactions is accepted when the opening and closing balances agree — money that moved must have rows explaining it. A statement that prints no balances can't prove this, and its empty month is kept as unverified |
+| CSV | not checked: a CSV export carries no totals to check against |
 
 **An upload that fails its own arithmetic is refused, not saved.** The error
 states the gap ("found $617.97, statement says $727.88"). If a statement is
@@ -179,9 +180,3 @@ live contrast checker, and the one-off date-backfill migration.
   native/digital PDF from your bank when one is available.
 - **A statement layout nobody has written a parser for still won't import.**
   It will now say so loudly instead of appearing to succeed — see below.
-
-## Screenshots
-
-![Dashboard](screenshots/dashboard.png)
-![Transactions](screenshots/transactions.png)
-![Charts](screenshots/charts.png)

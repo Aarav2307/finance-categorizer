@@ -28,13 +28,18 @@ distances doesn't converge.
 ## `verify-contrast.mjs`
 
 Walks the **live rendered app** and measures the real computed contrast of
-every text node on all 7 surfaces, compositing the actual background stack
-(including translucent parents) rather than assuming what's behind an element.
+every text node on 7 surfaces — sign-in, dashboard, upload, history, one
+statement's transactions, a year's charts, and accounts — compositing the actual
+background stack (including translucent parents) rather than assuming what's
+behind an element. It does **not** visit Review, Settle Up, Merchants, Trends or
+the Categorizer report; check those by hand after changing their colours.
 
-Requires the dev server running (`cd frontend && npm run dev`) and `playwright`
-installed. Exits after printing per-surface results.
+Requires the backend and dev server running (`cd frontend && npm run dev`),
+`playwright` installed, and a login token in `FC_TOKEN`. Exits after printing
+per-surface results.
 
 ```bash
+export FC_TOKEN=$(./venv/bin/python -c "import main; print(main.create_token('snap@test.com'))")
 node scripts/verify-contrast.mjs
 ```
 

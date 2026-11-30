@@ -145,7 +145,7 @@ Translucent fills are built from `--accent-rgb`, `--green-rgb`, `--red-rgb`, and
 1. A token assumed to be "decorative grey" was in fact carrying card titles and empty states, failing AA in ~50 places.
 2. Category pills were verified against the card but *render* on zebra-striped rows, which are fractionally darker — enough to put eight pigments at 4.45:1 instead of 4.5:1.
 
-The lesson generalizes: verify against the composited background the browser actually paints, not the one you think is behind the element. The live checker in `scratchpad/pw/verify_contrast.mjs` walks the rendered DOM and composites the real background stack — a from-scratch palette is exactly where AA regresses silently, and a finance tool that's hard to read has failed at its only job.
+The lesson generalizes: verify against the composited background the browser actually paints, not the one you think is behind the element. The live checker in [`scripts/verify-contrast.mjs`](scripts/verify-contrast.mjs) walks the rendered DOM and composites the real background stack — a from-scratch palette is exactly where AA regresses silently, and a finance tool that's hard to read has failed at its only job.
 
 ## 3. Typography
 
