@@ -1214,6 +1214,8 @@ async def categorize_upload(
 
     upload_id = save_to_history(label, transactions, summary, incoming_hash,
                                 empty_statement, account_name)
+    # Already saved, so the whole-history universe includes this upload.
+    _annotate_settle(transactions)
     _add_display_names(transactions)
     return {
         "upload_id":   upload_id,
@@ -1372,10 +1374,17 @@ def _upload_meta(transactions: list) -> dict:
 def list_history(_: str = Depends(require_auth)):
     HISTORY_DIR.mkdir(exist_ok=True)
     uploads = []
+    # Totals per upload use the same categories and peer-transfer rule as the
+    # dashboard, so a year's uploads add up to that year's months.
+    cat_cache, user_rules = load_cache(CACHE_PATH), load_user_rules()
+    universe = _load_all_transactions()
     for path in sorted(HISTORY_DIR.glob("*.json"), reverse=True):
         with open(path) as f:
             data = json.load(f)
         _apply_label_date_fallback(data["transactions"], data.get("label", ""))
+        apply_saved_categories(data["transactions"], cat_cache, user_rules)
+        apply_cc_payment_rule(data["transactions"])
+        _annotate_settle(data["transactions"], universe)
         meta = _upload_meta(data["transactions"])
         # Prefer the account stored on the upload; fall back to whatever its
         # rows say, for records saved before that was recorded.
@@ -1386,6 +1395,7 @@ def list_history(_: str = Depends(require_auth)):
             "uploaded_at": data["uploaded_at"],
             "transaction_count": len(data["transactions"]),
             "summary": data["summary"],
+            "totals": _cashflow_totals(data["transactions"]),
             "max_txn_date": meta["max_txn_date"],
             "account_name": meta["account_name"],
             # A month deliberately kept with no activity, so the list can say
@@ -1416,6 +1426,7 @@ def get_history_entry(upload_id: str, _: str = Depends(require_auth)):
     # Same rule as the dashboard applies, so a single upload's view can't
     # disagree with the totals it feeds.
     apply_cc_payment_rule(data["transactions"])
+    _annotate_settle(data["transactions"])
 
     _, recurring = enrich_with_recurring(data["transactions"], ref)
     _add_display_names(data["transactions"])
@@ -1475,6 +1486,25 @@ def load_settle_overrides() -> dict:
 def save_settle_overrides(data: dict) -> None:
     with open(SETTLE_OVERRIDES_PATH, "w") as f:
         json.dump(data, f, indent=2)
+
+
+def _annotate_settle(txns: list[dict], universe: Optional[list[dict]] = None) -> list[dict]:
+    """Stamp Zelle rows with their settle kind, judged against the whole
+    history, so every view can total them with settle.contribution and agree
+    with the dashboard and Settle Up."""
+    if universe is None:
+        universe = _load_all_transactions()
+    return settle.annotate(txns, load_settle_overrides(), universe=universe)
+
+
+def _cashflow_totals(txns: list[dict]) -> dict:
+    """{spending, income} for annotated rows; spending is a magnitude."""
+    spend = income = 0.0
+    for t in txns:
+        s, i = settle.contribution(t)
+        spend += s
+        income += i
+    return {"spending": round(spend, 2), "income": round(income, 2)}
 
 
 @app.get("/settle/summary")
@@ -1830,6 +1860,10 @@ def patch_history_entry(upload_id: str, payload: PatchHistoryPayload, _: str = D
         raise HTTPException(404, "Upload not found")
     with open(path) as f:
         data = json.load(f)
+    # settle_kind is derived on every read; storing it would only go stale.
+    for t in payload.transactions:
+        if isinstance(t, dict):
+            t.pop("settle_kind", None)
     data["transactions"] = payload.transactions
     totals = {}
     for t in payload.transactions:
@@ -1988,9 +2022,11 @@ def get_dashboard(month: str = Query(default=None), _: str = Depends(require_aut
     last_end  = date_type(cur_y, cur_m, 1) - timedelta(days=1)
     last_y, last_m = last_end.year, last_end.month
 
-    EXCLUDED = {'Transfers', 'Credit Card Bill'}
-
     all_txns = _load_all_transactions()
+    # Peer transfers counted the Settle Up way: a friend paying you back
+    # reduces spending instead of posing as income, and a large transfer
+    # awaiting your call counts as neither.
+    _annotate_settle(all_txns, universe=all_txns)
 
     def get_dt(t):
         return _parse_date(t.get("date"), today)
@@ -2003,10 +2039,9 @@ def get_dashboard(month: str = Query(default=None), _: str = Depends(require_aut
     last_txns = [t for t in all_txns if in_month(t, last_y, last_m)]
 
     def month_stats(txns):
-        filtered = [t for t in txns if t.get("category") not in EXCLUDED]
-        spending = round(sum(t["amount"] for t in filtered if t["amount"] < 0), 2)
-        income   = round(sum(t["amount"] for t in filtered if t["amount"] > 0), 2)
-        return spending, income
+        totals = _cashflow_totals(txns)
+        # The dashboard's convention: spending is negative.
+        return -totals["spending"], totals["income"]
 
     cur_sp,  cur_inc  = month_stats(cur_txns)
     last_sp, last_inc = month_stats(last_txns)
@@ -2014,12 +2049,15 @@ def get_dashboard(month: str = Query(default=None), _: str = Depends(require_aut
     last_net = round(last_sp + last_inc, 2)
 
     # Top 5 spending categories this month
+    # Same rule as the headline, so Zelle appears as what you actually paid
+    # for shared costs (sent minus paid back), not as gross transfers out.
     cat_totals: dict[str, float] = {}
     for t in cur_txns:
-        cat = t.get("category", "Other")
-        if cat in EXCLUDED or t["amount"] >= 0:
-            continue
-        cat_totals[cat] = round(cat_totals.get(cat, 0) + abs(t["amount"]), 2)
+        spend, _income = settle.contribution(t)
+        if spend:
+            cat = t.get("category", "Other")
+            cat_totals[cat] = cat_totals.get(cat, 0.0) + spend
+    cat_totals = {c: round(a, 2) for c, a in cat_totals.items() if round(a, 2) > 0}
     total_spend = sum(cat_totals.values())
     top_categories = [
         {"category": cat, "amount": amt,
@@ -2140,24 +2178,27 @@ def get_dashboard_transactions(
     except (ValueError, IndexError):
         raise HTTPException(status_code=400, detail="month must be in YYYY-MM format")
 
-    EXCLUDED = {'Transfers', 'Credit Card Bill'}
     all_txns = _load_all_transactions()
+    _annotate_settle(all_txns, universe=all_txns)
 
     def get_dt(t):
         return _parse_date(t.get("date"), today)
 
+    # The rows behind the dashboard's figures, chosen by the same rule — so a
+    # reimbursement shows up under spending, where it reduced the total.
     matches = []
     for t in all_txns:
         d = get_dt(t)
         if d is None or d.year != y or d.month != m:
             continue
-        if t.get("category") in EXCLUDED:
+        spend, income = settle.contribution(t)
+        if not spend and not income:
             continue
         if category and t.get("category") != category:
             continue
-        if kind == 'spending' and t["amount"] >= 0:
+        if kind == 'spending' and not spend:
             continue
-        if kind == 'income' and t["amount"] <= 0:
+        if kind == 'income' and not income:
             continue
         matches.append((t, d))
 

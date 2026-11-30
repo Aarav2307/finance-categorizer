@@ -225,6 +225,65 @@ def summarize(transactions: list[dict], overrides: Optional[dict] = None) -> dic
     }
 
 
+# Money moving between your own accounts: neither spending nor income.
+NON_CASHFLOW = frozenset({'Transfers', 'Credit Card Bill'})
+
+
+def annotate(
+    transactions: list[dict],
+    overrides: Optional[dict] = None,
+    universe: Optional[list[dict]] = None,
+) -> list[dict]:
+    """
+    Stamp each Zelle row with its settle kind as `settle_kind`, in place.
+
+    A pair's settlement ceiling comes from everything they have exchanged, so
+    a single statement must be classified against `universe` (the whole
+    history), or a lone big transfer in a quiet month would set its own
+    median and pass as bill splitting. Rows the universe doesn't know — an
+    edit not yet saved — fall back to classifying the subset itself.
+    """
+    overrides = overrides or {}
+    known = classify(universe, overrides) if universe is not None else {}
+    local = None
+    for key, t in keyed(transactions):
+        info = known.get(key)
+        if info is None:
+            if local is None:
+                local = classify(transactions, overrides)
+            info = local[key]
+        t['settle_kind'] = info['kind']
+    for t in transactions:
+        if t.get('category') != 'Zelle':
+            t.pop('settle_kind', None)
+    return transactions
+
+
+def contribution(t: dict) -> tuple[float, float]:
+    """
+    (spend, income) this row adds to the headline totals, after `annotate`.
+
+    The single rule every view uses, so the dashboard, a statement and a year
+    can never disagree. Summed over a set of rows it reproduces summarize()'s
+    true_spending / true_income exactly — a test holds it to that.
+    `frontend/src/totals.js` is a straight port; change both together.
+
+    spend is a magnitude; a reimbursement makes it negative.
+    """
+    cat = t.get('category')
+    amt = float(t.get('amount', 0) or 0)
+    if cat in NON_CASHFLOW:
+        return 0.0, 0.0
+    if cat == 'Zelle':
+        kind = t.get('settle_kind')
+        if kind == 'settlement':
+            return -amt, 0.0          # out adds to spending, back-in reduces it
+        if kind == 'income':
+            return 0.0, amt
+        return 0.0, 0.0               # a transfer awaiting the user's decision
+    return (-amt, 0.0) if amt < 0 else (0.0, amt)
+
+
 def needs_review(transactions: list[dict], overrides: Optional[dict] = None) -> list[dict]:
     """
     Transfers the user hasn't labelled yet, biggest first — the queue behind

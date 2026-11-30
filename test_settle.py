@@ -152,3 +152,53 @@ def test_suggestions_ignore_expenses_after_the_repayment():
     txns = [_spend("03/05/2026", -60.0, "LATER DINNER")]
     inflow = _z("03/02/2026", 15.0, "Nikhil Sharma")
     assert settle.suggest_matches(txns + [inflow], inflow) == []
+
+
+# ── contribution: the one rule every view sums ────────────────────────────────
+
+def _sum_contributions(txns):
+    spend = income = 0.0
+    for t in txns:
+        s, i = settle.contribution(t)
+        spend += s
+        income += i
+    return round(spend, 2), round(income, 2)
+
+
+def test_contributions_reproduce_summarize_exactly():
+    """Every view (dashboard, statement, year, filtered table) sums
+    contribution(); summarize() is the reference. They must never disagree."""
+    big = _z("03/20/2026", 1000.0, "Dev")
+    overridden = _z("03/25/2026", 800.0, "Dev")
+    txns = (
+        [_spend("03/01/2026", -60.0, "CHIPOTLE"),
+         _spend("03/03/2026", 25.0, "AMAZON REFUND", category="Shopping"),
+         {"date": "03/05/2026", "amount": 2000.0, "category": "Income", "description": "PAYCHECK"},
+         {"date": "03/06/2026", "amount": -500.0, "category": "Credit Card Bill", "description": "AMEX EPAYMENT"},
+         {"date": "03/06/2026", "amount": 500.0, "category": "Transfers", "description": "PAYMENT THANK YOU"},
+         _z("03/02/2026", 15.0, "Nikhil Sharma"),
+         big, overridden]
+        + _many("Nikhil Sharma", 5, -4.0, start_day=10)
+        + _many("Dev", 6, -4.0)
+    )
+    overrides = {settle.txn_key(overridden): "income"}
+    settle.annotate(txns, overrides)
+    s = settle.summarize(txns, overrides)
+    assert _sum_contributions(txns) == (s["true_spending"], s["true_income"])
+
+
+def test_annotate_classifies_a_subset_against_the_whole_history():
+    """A statement holding one big transfer and nothing else from that person
+    must still see it as a transfer: the pair's habit lives in other months."""
+    history = _many("Dev", 6, -4.0) + [_z("04/20/2026", 1000.0, "Dev")]
+    one_month = [dict(history[-1])]
+    settle.annotate(one_month, universe=history)
+    assert one_month[0]["settle_kind"] == "transfer"
+    assert settle.contribution(one_month[0]) == (0.0, 0.0)
+
+
+def test_annotate_leaves_no_kind_on_non_peer_rows():
+    row = _spend("03/01/2026", -60.0, "CHIPOTLE")
+    row["settle_kind"] = "settlement"          # e.g. re-categorized away from Zelle
+    settle.annotate([row])
+    assert "settle_kind" not in row

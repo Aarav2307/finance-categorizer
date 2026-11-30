@@ -5,6 +5,7 @@ import {
   XAxis, YAxis, Tooltip, ResponsiveContainer, Legend,
 } from 'recharts'
 import { CATEGORY_COLORS } from '../constants'
+import { contribution } from '../totals'
 
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
@@ -85,9 +86,10 @@ export default function SpendingTrends({ transactions, onChartFilter, year }) {
   const showAccountFilter = accounts.length > 1
 
   const base = acctFilter ? transactions.filter(t => t.account_name === acctFilter) : transactions
-  const EXCLUDED = new Set(['Transfers', 'Credit Card Bill'])
+  // Same rule as the dashboard (totals.js), so each month here matches it.
   const nonTransfer = base.filter(t => {
-    if (EXCLUDED.has(t.category)) return false
+    const c = contribution(t)
+    if (!c.spend && !c.income) return false
     if (year) {
       const txYear = extractYear(t.date)
       if (txYear && txYear !== year) return false
@@ -99,14 +101,14 @@ export default function SpendingTrends({ transactions, onChartFilter, year }) {
   if (!hasData) return null
 
   const ALL_MONTHS = ['01','02','03','04','05','06','07','08','09','10','11','12']
-  const spendingCats = [...new Set(nonTransfer.filter(t => t.amount < 0).map(t => t.category))].sort()
+  const spendingCats = [...new Set(nonTransfer.filter(t => contribution(t).spend > 0).map(t => t.category))].sort()
 
   const chart1Data = ALL_MONTHS.map(mm => {
     const row = { month: MONTH_NAMES[parseInt(mm, 10) - 1], mm }
     for (const cat of spendingCats) {
       const total = nonTransfer
-        .filter(t => extractMonth(t.date) === mm && t.category === cat && t.amount < 0)
-        .reduce((s, t) => s + Math.abs(t.amount), 0)
+        .filter(t => extractMonth(t.date) === mm && t.category === cat)
+        .reduce((s, t) => s + contribution(t).spend, 0)
       if (total > 0.005) row[cat] = Math.round(total * 100) / 100
     }
     return row
@@ -114,8 +116,8 @@ export default function SpendingTrends({ transactions, onChartFilter, year }) {
 
   const chart2Data = ALL_MONTHS.map(mm => {
     const monthTxns = nonTransfer.filter(t => extractMonth(t.date) === mm)
-    const spending = monthTxns.filter(t => t.amount < 0).reduce((s, t) => s + Math.abs(t.amount), 0)
-    const income   = monthTxns.filter(t => t.amount > 0).reduce((s, t) => s + t.amount, 0)
+    const spending = monthTxns.reduce((s, t) => s + contribution(t).spend, 0)
+    const income   = monthTxns.reduce((s, t) => s + contribution(t).income, 0)
     return {
       month: MONTH_NAMES[parseInt(mm, 10) - 1],
       mm,

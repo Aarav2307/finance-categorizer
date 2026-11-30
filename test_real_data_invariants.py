@@ -283,3 +283,25 @@ def test_history_totals_are_stable():
         f"spending moved to {summary['true_spending']}"
     assert summary["true_income"] == 41656.50, \
         f"income moved to {summary['true_income']}"
+
+
+@pytest.mark.real_data
+@requires_history
+def test_every_view_totals_the_settle_up_way():
+    """Dashboard months, statements, years and the filtered table all sum
+    settle.contribution over annotated rows. Over the whole history that must
+    land exactly on summarize() — the figures pinned above — or two screens
+    can show the same money as different totals."""
+    import settle
+
+    txns = _real_history()
+    overrides = main.load_settle_overrides()
+    settle.annotate(txns, overrides)
+    spend = income = 0.0
+    for t in txns:
+        s, i = settle.contribution(t)
+        spend += s
+        income += i
+    summary = settle.summarize(txns, overrides)
+    assert round(spend, 2) == summary["true_spending"]
+    assert round(income, 2) == summary["true_income"]

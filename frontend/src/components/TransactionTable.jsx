@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from 'react'
 import { motion } from 'framer-motion'
 import { fmtAmt } from '../format'
 import { CATEGORY_COLORS, mutedPillStyle } from '../constants'
+import { NON_CASHFLOW, contribution, sumTotals } from '../totals'
 
 const CATEGORIES = [
   'Credit Card Bill', 'Dining', 'Education', 'Entertainment', 'Groceries', 'Health', 'Housing',
@@ -713,36 +714,37 @@ export default function TransactionTable({ transactions, onCorrect, uploadLabel,
 
       {hasCCPayments && (
         <div className="cc-exclusion-note">
-          Credit card payments automatically excluded from spending totals to avoid double-counting.
+          Card payments and transfers between your own accounts aren’t counted in spending or income.
         </div>
       )}
 
       {filtered.length > 0 && (() => {
-        // Exclude Transfers unless the user is explicitly viewing that category
-        const forTotals = categoryFilter === 'Transfers'
-          ? filtered
-          : filtered.filter(t => t.category !== 'Transfers')
-        const transfersExcluded = filtered.length - forTotals.length
-
-        const spent  = forTotals.filter(t => t.amount < 0).reduce((s, t) => s + t.amount, 0)
-        const income = forTotals.filter(t => t.amount > 0).reduce((s, t) => s + t.amount, 0)
+        // Same rule as the dashboard (totals.js): card payments and transfers
+        // between your own accounts don't count, and Zelle counts the Settle
+        // Up way. Explicitly viewing a non-cashflow category shows its raw sum.
+        const rawView = NON_CASHFLOW.has(categoryFilter)
+        const notCounted = rawView ? 0 : filtered.filter(t => {
+          const c = contribution(t)
+          return !c.spend && !c.income
+        }).length
+        const { spending: spentMag, income, net } = sumTotals(filtered)
 
         let amountEl
         if (categoryFilter) {
-          const total = forTotals.reduce((s, t) => s + t.amount, 0)
+          const total = rawView ? filtered.reduce((s, t) => s + t.amount, 0) : net
           amountEl = (
             <span className={total < 0 ? 'negative' : 'positive'}>
               Total {categoryFilter}: {total < 0 ? '−' : '+'}{fmtAmt(Math.abs(total))}
             </span>
           )
         } else if (typeFilter === 'expenses') {
-          amountEl = <span className="negative">Total spent: −{fmtAmt(Math.abs(spent))}</span>
+          amountEl = <span className="negative">Total spent: {spentMag < 0 ? '+' : '−'}{fmtAmt(Math.abs(spentMag))}</span>
         } else if (typeFilter === 'income') {
           amountEl = <span className="positive">Total income: +{fmtAmt(income)}</span>
         } else {
           amountEl = (
             <span className="totals-both">
-              <span className="negative">Spent: −{fmtAmt(Math.abs(spent))}</span>
+              <span className="negative">Spent: {spentMag < 0 ? '+' : '−'}{fmtAmt(Math.abs(spentMag))}</span>
               <span className="totals-dot">·</span>
               <span className="positive">Income: +{fmtAmt(income)}</span>
             </span>
@@ -753,8 +755,8 @@ export default function TransactionTable({ transactions, onCorrect, uploadLabel,
           <div className="filter-total">
             <span className="totals-count">
               Showing {filtered.length} transaction{filtered.length !== 1 ? 's' : ''}
-              {transfersExcluded > 0 && (
-                <span className="totals-transfers-note"> ({transfersExcluded} transfer{transfersExcluded !== 1 ? 's' : ''} excluded)</span>
+              {notCounted > 0 && (
+                <span className="totals-transfers-note"> ({notCounted} not counted in totals)</span>
               )}
             </span>
             {amountEl}

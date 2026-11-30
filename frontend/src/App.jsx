@@ -565,7 +565,7 @@ export default function App() {
             year={uploadLabel?.match(/\b(20\d{2})\b/)?.[1] ?? null}
             emptyStatement={emptyStatement}
           />
-          <SummaryPanel summary={summary} />
+          <SummaryPanel summary={summary} transactions={transactions} />
           {recurring.length > 0 && <RecurringCard patterns={recurring} />}
           <CacheEditor entries={cacheEntries} onDelete={handleDeleteCache} onAdd={handleAddCache} />
         </motion.div>

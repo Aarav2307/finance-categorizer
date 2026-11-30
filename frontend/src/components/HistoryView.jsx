@@ -102,14 +102,17 @@ export default function HistoryView({ uploads, onView, onDelete, onViewDashboard
   }
 
   function groupTotals(group) {
+    // The server totals each upload with the dashboard's rule (card payments
+    // and own-account transfers don't count; Zelle the Settle Up way), so a
+    // year here adds up to its months on the dashboard. Spending is negative.
     let spending = 0, income = 0
     for (const u of group) {
-      for (const s of u.summary) {
-        if (s.total < 0) spending += s.total
-        else income += s.total
-      }
+      spending -= u.totals?.spending ?? 0
+      income   += u.totals?.income ?? 0
     }
-    return { spending, income, net: spending + income }
+    spending = Math.round(spending * 100) / 100
+    income   = Math.round(income * 100) / 100
+    return { spending, income, net: Math.round((spending + income) * 100) / 100 }
   }
 
   const years = Object.keys(byYear).sort((a, b) => b - a)
