@@ -8,6 +8,7 @@ An AI-powered personal finance tool that automatically categorizes bank transact
 
 - Automatic categorization via a 3-tier pipeline: cache → regex rules → local LLM
 - Supports CSV and PDF uploads from UWCU (bank **and credit card**), AMEX, Chase, and Wells Fargo — including scanned statements (OCR fallback)
+- Reads **OFX/QFX downloads from any bank** — the "Download for Quicken" / "Web Connect" option most US banks offer next to CSV. It's the bank's own data, so it's the most reliable way to add a bank that has no PDF parser here
 - **Parses are checked against the statement's own arithmetic.** Where a statement prints totals or balances, the parse must add up to them, and an upload that doesn't is refused rather than silently saved. UWCU bank and credit card statements are proven complete this way; Chase and Wells Fargo statements are checked only as far as their layout allows, and CSV uploads aren't checked at all (see [How a statement is read](#how-a-statement-is-read-and-how-you-know-its-right))
 - Recurring subscription and bill detection, including **lapsed subscriptions** (cancelled, or a payment that failed quietly) and **price increases**. Tuition and other per-term billing is deliberately excluded — its installments imply a cadence it doesn't really have
 - **Settle Up** — peer transfers (Zelle) are not treated as income; money friends send back reduces what you actually spent, and large transfers are surfaced for you to classify rather than guessed at
@@ -136,6 +137,7 @@ Proof comes from the statement itself:
 | Bank (running balance) | each row's amount against the balance printed beside it, and — where the statement prints an account summary (UWCU) — each account's last balance against its printed closing balance, which is what catches a row dropped from the end of a section. Without a summary (Chase) the parse is consistent but not proven complete, and the report says so |
 | Anything else | a document full of transaction-shaped lines that parsed to nothing is a parser failure, not an empty statement |
 | A quiet month | zero transactions is accepted when the opening and closing balances agree — money that moved must have rows explaining it. A statement that prints no balances can't prove this, and its empty month is kept as unverified |
+| OFX / QFX | every transaction in the file must become a row; one with an unreadable amount or date fails the upload. OFX has no opening balance, so totals can't be cross-checked. Each row keeps the bank's transaction ID, which decides whether an overlapping download's rows are duplicates |
 | CSV | not checked: a CSV export carries no totals to check against |
 
 **An upload that fails its own arithmetic is refused, not saved.** The error

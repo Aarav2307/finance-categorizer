@@ -26,6 +26,7 @@ import dedup
 import settle
 import ocr
 import formats
+import ofx
 import merchants
 import accuracy
 
@@ -1121,6 +1122,28 @@ async def categorize_upload(
         _categorize_content, content, file.filename or "", label, account_name, account_type, force)
 
 
+def _refuse_unreconciled(parse_report: dict, force: bool) -> None:
+    """
+    A parse that doesn't reconcile against the statement's own printed totals
+    is not saved. This replaces the previous `allow_empty` rule, which quietly
+    accepted a zero-transaction OCR result and is why a credit-card statement
+    with nine transactions saved none of them without erroring.
+    """
+    recon = parse_report.get("reconciliation") or {}
+    if recon.get("checked") and not recon.get("ok") and not force:
+        raise HTTPException(422, detail={
+            "error": "reconciliation_failed",
+            "message": (
+                "This statement didn't add up, so nothing was saved. "
+                + recon.get("summary", "")
+            ),
+            "format": parse_report.get("format"),
+            "source": parse_report.get("source"),
+            "reconciliation": recon,
+            "hint": "Re-upload with force=true to save it anyway.",
+        })
+
+
 def _categorize_content(content: bytes, filename: str, label: str, account_name: str,
                         account_type: str, force: bool) -> dict:
     ext = filename.lower().split('.')[-1]
@@ -1146,25 +1169,7 @@ def _categorize_content(content: bytes, filename: str, label: str, account_name:
         except Exception as e:
             raise HTTPException(400, f"Could not extract transactions from PDF: {e}")
 
-        recon = parse_report.get("reconciliation") or {}
-
-        # A parse that doesn't reconcile against the statement's own printed
-        # totals is not saved. This replaces the previous `allow_empty` rule,
-        # which quietly accepted a zero-transaction OCR result and is why a
-        # credit-card statement with nine transactions saved none of them
-        # without erroring.
-        if recon.get("checked") and not recon.get("ok") and not force:
-            raise HTTPException(422, detail={
-                "error": "reconciliation_failed",
-                "message": (
-                    "This statement didn't add up, so nothing was saved. "
-                    + recon.get("summary", "")
-                ),
-                "format": parse_report.get("format"),
-                "source": parse_report.get("source"),
-                "reconciliation": recon,
-                "hint": "Re-upload with force=true to save it anyway.",
-            })
+        _refuse_unreconciled(parse_report, force)
 
         # A month with no activity is a real statement and worth keeping: the
         # point of the archive is an unbroken run of months, and a missing one
@@ -1189,6 +1194,18 @@ def _categorize_content(content: bytes, filename: str, label: str, account_name:
                 "text_sample": parse_report.get("text_sample", "")[:800],
             })
         txns = [{"id": i, "desc": t["description"], "amount": t["amount"], "date": t.get("date")} for i, t in enumerate(raw)]
+    elif ext in ('ofx', 'qfx'):
+        # The bank's own export: dates are full, signs already ours, and each
+        # row carries the bank's transaction ID (fitid) for duplicate checks.
+        stmt = ofx.parse_ofx(content)
+        parse_report = {"source": "ofx", "format": "ofx", "balance_warnings": [],
+                        "reconciliation": ofx.reconcile_ofx(stmt).to_dict()}
+        _refuse_unreconciled(parse_report, force)
+        if not account_type and stmt.account_type:
+            account_type = stmt.account_type
+        txns = [{"id": i, "desc": t["description"], "amount": t["amount"], "date": t["date"],
+                 **({"fitid": t["fitid"]} if t.get("fitid") else {})}
+                for i, t in enumerate(stmt.transactions)]
     elif ext == 'csv':
         try:
             text = content.decode("utf-8")
@@ -1196,7 +1213,7 @@ def _categorize_content(content: bytes, filename: str, label: str, account_name:
             raise HTTPException(400, "CSV must be UTF-8 encoded")
         txns = parse_csv(content)
     else:
-        raise HTTPException(400, "Please upload a .csv or .pdf file")
+        raise HTTPException(400, "Please upload a .csv, .pdf, .ofx or .qfx file")
 
     # An empty PDF statement is kept on purpose (see above); an empty CSV is
     # still an error, since there is nothing in it to prove it was ever a
@@ -1296,6 +1313,8 @@ def _categorize_content(content: bytes, filename: str, label: str, account_name:
             txn["account_type"] = account_type
         if auto_transfer:
             txn["auto_transfer"] = True
+        if t.get("fitid"):
+            txn["fitid"] = t["fitid"]
         transactions.append(txn)
         totals[category] = round(totals.get(category, 0.0) + t["amount"], 2)
 

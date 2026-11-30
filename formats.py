@@ -45,6 +45,8 @@ class ReconcileCheck:
     name: str
     expected: float
     actual: float
+    # "$" for money; "count" for a number of rows, which reads wrong as dollars.
+    unit: str = "$"
 
     @property
     def delta(self) -> float:
@@ -55,6 +57,9 @@ class ReconcileCheck:
         return abs(self.delta) <= TOLERANCE
 
     def describe(self) -> str:
+        if self.unit == "count":
+            return (f"{self.name}: found {self.actual:.0f}, "
+                    f"the file has {self.expected:.0f}")
         return (f"{self.name}: found ${self.actual:,.2f}, "
                 f"statement says ${self.expected:,.2f} "
                 f"({'+' if self.delta > 0 else ''}{self.delta:,.2f})")

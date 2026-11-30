@@ -101,7 +101,13 @@ def same_transaction(a: dict, b: dict) -> bool:
     """
     True when two transactions in the same (date, amount) bucket describe the
     same real-world payment.
+
+    When both came from a bank download (OFX), the bank's own transaction ID
+    decides outright: equal IDs are certainly the same row, and different IDs
+    are two real charges however alike they look.
     """
+    if a.get('fitid') and b.get('fitid'):
+        return a['fitid'] == b['fitid']
     na, nb = _comparable(a), _comparable(b)
     if na == nb:
         return True

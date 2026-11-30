@@ -31,11 +31,11 @@ export default function UploadScreen({ onUpload, onViewHistory, onViewAccounts, 
   function handleFile(file) {
     if (!file) return
     const name = file.name.toLowerCase()
-    if (name.endsWith('.csv') || name.endsWith('.pdf')) {
+    if (['.csv', '.pdf', '.ofx', '.qfx'].some(ext => name.endsWith(ext))) {
       setPending(file)
       setFileError(null)
     } else {
-      setFileError(`“${file.name}” isn’t a CSV or PDF. Download the statement in one of those formats.`)
+      setFileError(`“${file.name}” isn’t a CSV, PDF or OFX file. Download the statement in one of those formats.`)
     }
   }
 
@@ -102,7 +102,7 @@ export default function UploadScreen({ onUpload, onViewHistory, onViewAccounts, 
           className={`drop-zone ${dragging ? 'dragging' : ''} ${pending ? 'has-file' : ''}`}
           role="button"
           tabIndex={0}
-          aria-label={pending ? `Selected file: ${pending.name}. Press Enter to choose a different file.` : 'Choose a CSV or PDF statement to upload, or drop one here'}
+          aria-label={pending ? `Selected file: ${pending.name}. Press Enter to choose a different file.` : 'Choose a CSV, PDF or OFX statement to upload, or drop one here'}
           onClick={openFilePicker}
           onKeyDown={handleDropZoneKeyDown}
           onDragOver={e => { e.preventDefault(); setDragging(true) }}
@@ -117,13 +117,13 @@ export default function UploadScreen({ onUpload, onViewHistory, onViewAccounts, 
             {pending ? <CheckCircle2 size={24} /> : <UploadCloud size={24} />}
           </div>
           <p className="drop-text">
-            {pending ? pending.name : 'Drop your CSV or PDF here'}
+            {pending ? pending.name : 'Drop your CSV, PDF or OFX here'}
           </p>
           {!pending && <p className="drop-subtext">or click to browse files</p>}
           <input
             ref={inputRef}
             type="file"
-            accept=".csv,.pdf"
+            accept=".csv,.pdf,.ofx,.qfx"
             tabIndex={-1}
             aria-hidden="true"
             style={{ display: 'none' }}
@@ -211,7 +211,7 @@ export default function UploadScreen({ onUpload, onViewHistory, onViewAccounts, 
         )}
 
         <div className="upload-features">
-          <span className="feat"><FileText size={13} aria-hidden="true" /> CSV & PDF</span>
+          <span className="feat"><FileText size={13} aria-hidden="true" /> CSV, PDF & OFX</span>
           <span className="feat-divider" />
           <span className="feat"><Sparkles size={13} aria-hidden="true" /> AI categorized</span>
           <span className="feat-divider" />
