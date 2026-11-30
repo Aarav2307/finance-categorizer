@@ -14,6 +14,7 @@ import AccuracyView from './components/AccuracyView'
 import ReviewQueue from './components/ReviewQueue'
 import MigrationView from './components/MigrationView'
 import DashboardView from './components/DashboardView'
+import AppNav from './components/AppNav'
 import UploadNotice from './components/UploadNotice'
 import CategorizingSkeleton from './components/CategorizingSkeleton'
 
@@ -39,7 +40,6 @@ function viewFromHash(resultsLoaded = false) {
 export default function App() {
   const [user, setUser] = useState(getUser())
   const [view, setView] = useState(() => viewFromHash())
-  const [accountsBackView, setAccountsBackView] = useState('upload')
   const [transactions, setTransactions] = useState([])
   const [summary, setSummary] = useState([])
   const [cacheEntries, setCacheEntries] = useState([])
@@ -443,8 +443,7 @@ export default function App() {
     setHistoryUploads(prev => prev.map(u => u.id === uploadId ? { ...u, label: newLabel } : u))
   }
 
-  function goToAccounts(returnTo = 'upload') {
-    setAccountsBackView(returnTo)
+  function goToAccounts() {
     setView('accounts')
   }
 
@@ -459,12 +458,14 @@ export default function App() {
   }
 
   // ── Shared elements ────────────────────────────────────────────────────────
-  const userBadge = (
-    <div className="user-badge">
-      <div className="user-avatar">{user.first_name[0].toUpperCase()}</div>
-      <span className="user-name">{user.first_name}</span>
-      <button className="logout-btn" onClick={handleLogout}>Logout</button>
-    </div>
+  function navigate(next) {
+    if (next === 'history') handleViewHistory()
+    else if (next === 'accounts') goToAccounts()
+    else setView(next)
+  }
+
+  const nav = (
+    <AppNav view={view} onNavigate={navigate} reviewCount={reviewCount} user={user} onLogout={handleLogout} />
   )
 
   const migrationBanner = orphanedCount > 0 && view !== 'migration' && (
@@ -480,50 +481,33 @@ export default function App() {
   // ── Views ──────────────────────────────────────────────────────────────────
   if (view === 'review') {
     return (
-      <ReviewQueue
-        onBack={() => setView('dashboard')}
-        onUpload={() => setView('upload')}
-        onViewHistory={handleViewHistory}
-        userBadge={userBadge}
-        onResolved={setReviewCount}
-      />
+      <>{nav}<ReviewQueue onResolved={setReviewCount} /></>
     )
   }
 
   if (view === 'accuracy') {
     return (
-      <AccuracyView
-        onBack={() => setView('dashboard')}
-        onUpload={() => setView('upload')}
-        onViewHistory={handleViewHistory}
-        userBadge={userBadge}
-      />
+      <>{nav}<AccuracyView /></>
     )
   }
 
   if (view === 'merchants') {
     return (
-      <MerchantsView
-        onBack={() => setView('dashboard')}
-        onUpload={() => setView('upload')}
-        onViewHistory={handleViewHistory}
-        userBadge={userBadge}
-      />
+      <>{nav}<MerchantsView /></>
     )
   }
 
   if (view === 'accounts') {
     return (
-      <AccountsView
-        accounts={accounts}
-        onAdd={saveAccount}
-        onDelete={handleDeleteAccount}
-        onUpdateCycle={handleUpdateCycle}
-        onBack={() => setView(accountsBackView)}
-        onViewHistory={handleViewHistory}
-        onUpload={() => setView('upload')}
-        userBadge={userBadge}
-      />
+      <>
+        {nav}
+        <AccountsView
+          accounts={accounts}
+          onAdd={saveAccount}
+          onDelete={handleDeleteAccount}
+          onUpdateCycle={handleUpdateCycle}
+        />
+      </>
     )
   }
 
@@ -534,41 +518,32 @@ export default function App() {
         accounts={accounts}
         onSave={handleAssignAccounts}
         onBack={() => setView('upload')}
-        onAddAccount={() => goToAccounts('migration')}
+        onAddAccount={() => goToAccounts()}
       />
     )
   }
 
   if (view === 'dashboard') {
     return (
-      <DashboardView
-        onUpload={() => setView('upload')}
-        onViewHistory={handleViewHistory}
-        onViewAccounts={() => goToAccounts('dashboard')}
-        onViewMerchants={() => setView('merchants')}
-        onViewAccuracy={() => setView('accuracy')}
-        onViewReview={() => setView('review')}
-        reviewCount={reviewCount}
-        userBadge={userBadge}
-        migrationBanner={migrationBanner}
-      />
+      <>
+        {nav}
+        {migrationBanner}
+        <DashboardView onUpload={() => setView('upload')} />
+      </>
     )
   }
 
   if (view === 'history') {
     return (
       <>
+        {nav}
         {migrationBanner}
         <HistoryView
           uploads={historyUploads}
           onView={handleViewUpload}
           onDelete={handleDeleteUpload}
-          onViewDashboard={() => setView('dashboard')}
           onViewCombined={handleViewCombined}
           onRenameLabel={handleRenameLabel}
-          onViewAccounts={() => goToAccounts('history')}
-          onUpload={() => setView('upload')}
-          userBadge={userBadge}
         />
       </>
     )
@@ -577,14 +552,11 @@ export default function App() {
   if (view === 'upload') {
     return (
       <>
+        {nav}
         {migrationBanner}
         <UploadScreen
           onUpload={handleUpload}
-          onViewHistory={handleViewHistory}
-          onViewAccounts={() => goToAccounts('upload')}
-          onViewDashboard={() => setView('dashboard')}
           error={error}
-          userBadge={userBadge}
           accounts={accounts}
           blockedUpload={blockedUpload}
           onForceUpload={() => {
@@ -602,18 +574,12 @@ export default function App() {
 
   return (
     <>
+      {nav}
       {migrationBanner}
       <div className="results-page">
-        <div className="results-nav">
-          <button className="back-btn" onClick={() => resultsFrom === 'history' ? handleViewHistory() : setView('upload')}>
-            {resultsFrom === 'history' ? '← History' : '← Upload'}
-          </button>
-          <div className="results-nav-actions">
-            <button className="nav-link" onClick={() => goToAccounts('results')}>Accounts</button>
-            <button className="nav-link" onClick={handleViewHistory}>History →</button>
-            {userBadge}
-          </div>
-        </div>
+        <button className="back-btn results-back" onClick={() => resultsFrom === 'history' ? handleViewHistory() : setView('upload')}>
+          {resultsFrom === 'history' ? '← All statements' : '← Upload another'}
+        </button>
         {uploadLabel && <h1 className="upload-label">{uploadLabel}</h1>}
         <UploadNotice notice={uploadNotice} />
         <motion.div

@@ -5,10 +5,11 @@ import { chromium } from 'playwright'
 
 // A login token for the running backend. Tokens are signed with the key in
 // .secret_key (or $SECRET_KEY), so mint one locally:
-//   FC_TOKEN=$(./venv/bin/python -c "import main; print(main.create_token('snap@test.com'))")
+//   FC_TOKEN=$(./venv/bin/python -c "import main; print(main.create_token('<your account email>'))")
 const TOKEN = process.env.FC_TOKEN
 if (!TOKEN) { console.error('Set FC_TOKEN first — see scripts/README.md'); process.exit(1) }
-const USER  = JSON.stringify({ email: 'snap@test.com', first_name: 'Test', last_name: 'User' })
+// The token must belong to an existing account (the server checks); this is display-only.
+const USER  = JSON.stringify({ email: 'contrast@check.local', first_name: 'Test', last_name: 'User' })
 
 function auditFn() {
   const parse = c => {
@@ -76,11 +77,11 @@ function auditFn() {
 const browser = await chromium.launch()
 const surfaces = [
   ['dashboard',    async p => { await p.waitForTimeout(1600) }],
-  ['upload',       async p => { await p.click('button.nav-link:has-text("Upload")'); await p.waitForSelector('.drop-zone'); await p.waitForTimeout(400) }],
-  ['history',      async p => { await p.click('button.nav-link:has-text("History")'); await p.waitForSelector('.history-body'); await p.waitForTimeout(600) }],
-  ['transactions', async p => { await p.click('button.nav-link:has-text("History")'); await p.waitForSelector('.history-body'); await p.waitForTimeout(600); await p.locator('.history-row:has-text("Amex") .history-view-btn').first().click(); await p.waitForSelector('.results-page'); await p.waitForTimeout(1200) }],
-  ['charts',       async p => { await p.click('button.nav-link:has-text("History")'); await p.waitForSelector('.history-body'); await p.waitForTimeout(400); await p.locator('button.view-all-btn').first().click(); await p.waitForSelector('.results-page'); await p.waitForTimeout(1800) }],
-  ['accounts',     async p => { await p.click('button.nav-link:has-text("Accounts")'); await p.waitForTimeout(800) }],
+  ['upload',       async p => { await p.click('button.app-nav-upload'); await p.waitForSelector('.drop-zone'); await p.waitForTimeout(400) }],
+  ['history',      async p => { await p.click('button.app-nav-link:has-text("Statements")'); await p.waitForSelector('.history-body'); await p.waitForTimeout(600) }],
+  ['transactions', async p => { await p.click('button.app-nav-link:has-text("Statements")'); await p.waitForSelector('.history-body'); await p.waitForTimeout(600); await p.locator('.history-row:has-text("Amex") .history-view-btn').first().click(); await p.waitForSelector('.results-page'); await p.waitForTimeout(1200) }],
+  ['charts',       async p => { await p.click('button.app-nav-link:has-text("Statements")'); await p.waitForSelector('.history-body'); await p.waitForTimeout(400); await p.locator('button.view-all-btn').first().click(); await p.waitForSelector('.results-page'); await p.waitForTimeout(1800) }],
+  ['accounts',     async p => { await p.click('button.app-nav-link:has-text("Accounts")'); await p.waitForTimeout(800) }],
 ]
 
 let total = 0

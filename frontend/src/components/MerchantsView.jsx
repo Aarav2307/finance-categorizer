@@ -26,7 +26,7 @@ async function fetchMerchants(sortKey) {
  * intended behaviour — the rule is deliberately quiet so that when it does
  * speak, it is worth reading.
  */
-export default function MerchantsView({ onBack, onUpload, onViewHistory, userBadge }) {
+export default function MerchantsView() {
   const [data, setData] = useState(null)
   const [sort, setSort] = useState('total')
   const [busy, setBusy] = useState(null)
@@ -68,15 +68,6 @@ export default function MerchantsView({ onBack, onUpload, onViewHistory, userBad
 
   return (
     <div className="accounts-view">
-      <div className="accounts-nav">
-        <button className="back-btn" onClick={onBack}>← Back</button>
-        <span className="history-nav-title">Merchants</span>
-        <div className="dashboard-nav-right">
-          <button className="nav-link" onClick={onUpload}>↑ Upload</button>
-          <button className="nav-link" onClick={onViewHistory}>History →</button>
-          {userBadge}
-        </div>
-      </div>
 
       <motion.div
         className="accounts-content wide"

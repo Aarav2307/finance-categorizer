@@ -70,7 +70,7 @@ export default function SettleUpCard({ reduceMotion, introInitial }) {
         <div>
           <h3 className="dash-card-title">Settle Up</h3>
           <p className="dash-card-subtitle">
-            Money friends send back isn't income — and the dinner didn't cost what it looked like
+            Money friends pay back counts against what you spent, not as income.
           </p>
         </div>
       </div>

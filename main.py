@@ -2434,6 +2434,80 @@ def get_dashboard(month: str = Query(default=None), _: str = Depends(require_aut
     }
 
 
+@app.get("/dashboard/calendar")
+def get_dashboard_calendar(month: str = Query(...), _: str = Depends(require_auth)):
+    """
+    The month as a calendar: spending per day for the 12 months ending at
+    `month`, the chosen month's days split by category (so the calendar can be
+    narrowed to one), and which accounts have no statement for it yet.
+
+    Spending per day uses the same rule as every headline total
+    (settle.contribution), so the days of a month add up to its Total Spent.
+    """
+    from recurring import _parse_date
+
+    today = date_type.today()
+    y, m = _parse_month(month)
+    months = []
+    for back in range(11, -1, -1):
+        mm = m - back
+        yy = y + (mm - 1) // 12
+        months.append((yy, (mm - 1) % 12 + 1))
+
+    all_txns = _load_all_transactions()
+    _annotate_settle(all_txns, universe=all_txns)
+
+    days: dict[tuple[int, int], dict[int, float]] = {k: {} for k in months}
+    by_category: dict[int, dict[str, float]] = {}
+    covered: dict[str, set[tuple[int, int]]] = {}
+    for t in all_txns:
+        d = _parse_date(t.get("date"), today)
+        if d is None:
+            continue
+        if t.get("account_name"):
+            covered.setdefault(t["account_name"], set()).add((d.year, d.month))
+        spend, _income = settle.contribution(t)
+        if not spend or (d.year, d.month) not in days:
+            continue
+        bucket = days[(d.year, d.month)]
+        bucket[d.day] = bucket.get(d.day, 0.0) + spend
+        if (d.year, d.month) == (y, m):
+            cats = by_category.setdefault(d.day, {})
+            cat = t.get("category", "Other")
+            cats[cat] = cats.get(cat, 0.0) + spend
+
+    # A month with no activity is still a statement on file: it has no rows to
+    # date it, so its label says which month it covers.
+    for path in HISTORY_DIR.glob("*.json"):
+        upload = read_json(path, {})
+        if upload.get("empty_statement") and upload.get("account_name"):
+            fallback = _label_to_date(upload.get("label", ""))
+            if fallback:
+                covered.setdefault(upload["account_name"], set()).add(
+                    (int(fallback[:4]), int(fallback[5:7])))
+
+    # An account that had a statement last month but none this month: the
+    # month is incomplete, and its totals are missing that account's money.
+    prev = (y - 1, 12) if m == 1 else (y, m - 1)
+    missing = sorted(a for a, ms in covered.items() if prev in ms and (y, m) not in ms)
+
+    return {
+        "months": [
+            {
+                "month": f"{yy}-{mm:02d}",
+                "total": round(sum(days[(yy, mm)].values()), 2),
+                "days": {str(k): round(v, 2) for k, v in sorted(days[(yy, mm)].items())},
+            }
+            for yy, mm in months
+        ],
+        "days_by_category": {
+            str(day): {c: round(v, 2) for c, v in cats.items() if round(v, 2) != 0}
+            for day, cats in sorted(by_category.items())
+        },
+        "missing_accounts": missing,
+    }
+
+
 @app.get("/dashboard/transactions")
 def get_dashboard_transactions(
     month: str = Query(...),

@@ -19,7 +19,7 @@ async function fetchQueue() {
  * exist only as a faint tint inside whichever statement is open, which is why
  * 65 of 73 descriptions were never resolved and kept being re-guessed.
  */
-export default function ReviewQueue({ onBack, onUpload, onViewHistory, userBadge, onResolved }) {
+export default function ReviewQueue({ onResolved }) {
   const [data, setData] = useState(null)
   const [busy, setBusy] = useState(null)
   const [error, setError] = useState(null)
@@ -67,15 +67,6 @@ export default function ReviewQueue({ onBack, onUpload, onViewHistory, userBadge
 
   return (
     <div className="accounts-view">
-      <div className="accounts-nav">
-        <button className="back-btn" onClick={onBack}>← Back</button>
-        <span className="history-nav-title">Review</span>
-        <div className="dashboard-nav-right">
-          <button className="nav-link" onClick={onUpload}>↑ Upload</button>
-          <button className="nav-link" onClick={onViewHistory}>History →</button>
-          {userBadge}
-        </div>
-      </div>
 
       <motion.div
         className="accounts-content wide"

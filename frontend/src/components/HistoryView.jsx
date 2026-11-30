@@ -13,7 +13,7 @@ const cardVariants = {
   visible: { opacity: 1, y: 0, transition: { duration: 0.28, ease: 'easeOut' } },
 }
 
-export default function HistoryView({ uploads, onView, onDelete, onViewDashboard, onViewCombined, onRenameLabel, onViewAccounts, onUpload, userBadge }) {
+export default function HistoryView({ uploads, onView, onDelete, onViewCombined, onRenameLabel }) {
   const [editingId, setEditingId] = useState(null)
   const [editValue, setEditValue]   = useState('')
   const [editError, setEditError]   = useState('')
@@ -61,23 +61,9 @@ export default function HistoryView({ uploads, onView, onDelete, onViewDashboard
     }
   }
 
-  // ── Nav ────────────────────────────────────────────────────────────────────
-  const nav = (
-    <div className="history-nav">
-      <button className="back-btn" onClick={onViewDashboard} aria-label="Back to dashboard">← Dashboard</button>
-      <span className="history-nav-title">History</span>
-      <div className="dashboard-nav-right">
-        <button className="nav-link" onClick={onViewAccounts}>Accounts</button>
-        <button className="nav-link" onClick={onUpload}>↑ Upload</button>
-        {userBadge}
-      </div>
-    </div>
-  )
-
   if (uploads.length === 0) {
     return (
       <div className="history-page">
-        {nav}
         <motion.div className="history-body" {...pageTransition}>
           <div className="history-empty">
             <p>No uploads yet. Categorize a statement and it will appear here.</p>
@@ -119,7 +105,6 @@ export default function HistoryView({ uploads, onView, onDelete, onViewDashboard
 
   return (
     <div className="history-page">
-      {nav}
       <motion.div className="history-body" {...pageTransition}>
         {years.map((year, yi) => {
           const sorted = [...byYear[year]].sort((a, b) => {

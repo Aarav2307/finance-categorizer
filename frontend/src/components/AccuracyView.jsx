@@ -23,7 +23,7 @@ async function fetchReport() {
  * The headline number is a floor, not a rate, and the page says so plainly: an
  * error you never noticed was never corrected, so it cannot be counted.
  */
-export default function AccuracyView({ onBack, onUpload, onViewHistory, userBadge }) {
+export default function AccuracyView() {
   const [data, setData] = useState(null)
   const [busy, setBusy] = useState(null)
   const [error, setError] = useState(null)
@@ -67,15 +67,6 @@ export default function AccuracyView({ onBack, onUpload, onViewHistory, userBadg
 
   return (
     <div className="accounts-view">
-      <div className="accounts-nav">
-        <button className="back-btn" onClick={onBack}>← Back</button>
-        <span className="history-nav-title">Categorizer</span>
-        <div className="dashboard-nav-right">
-          <button className="nav-link" onClick={onUpload}>↑ Upload</button>
-          <button className="nav-link" onClick={onViewHistory}>History →</button>
-          {userBadge}
-        </div>
-      </div>
 
       <motion.div
         className="accounts-content wide"

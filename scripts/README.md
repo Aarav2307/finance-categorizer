@@ -1,6 +1,6 @@
 # Design-system verification scripts
 
-Two scripts that keep "The Paper Ledger" palette honest (see [DESIGN.md](../DESIGN.md) §2).
+Two scripts that keep the palette honest (see [DESIGN.md](../DESIGN.md) §2).
 
 ## `gen-palette.mjs`
 
@@ -39,7 +39,7 @@ Requires the backend and dev server running (`cd frontend && npm run dev`),
 per-surface results.
 
 ```bash
-export FC_TOKEN=$(./venv/bin/python -c "import main; print(main.create_token('snap@test.com'))")
+export FC_TOKEN=$(./venv/bin/python -c "import main; print(main.create_token('<your account email>'))")
 node scripts/verify-contrast.mjs
 ```
 

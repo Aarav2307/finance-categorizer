@@ -1,598 +1,467 @@
-import { useEffect, useState } from 'react'
-import { motion, useReducedMotion } from 'framer-motion'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { apiFetch } from '../api'
-import { CATEGORY_COLORS, categoryColor } from '../constants'
+import { categoryColor } from '../constants'
 import SettleUpCard from './SettleUpCard'
 import { fmtAmt } from '../format'
 
-// ── Month helpers ─────────────────────────────────────────────────────────────
+// The month as an object: a calendar of what each day cost, a year of months
+// above it, and what the money went on beside it. Totals come from the same
+// rule as everywhere else (settle.contribution on the server), so a month's
+// days add up to its Spent figure.
 
-function monthDate(offset) {
-  const n = new Date()
-  n.setDate(1) // avoid day-of-month overflow when shifting months (e.g. May 31 -> July 1)
-  n.setMonth(n.getMonth() + offset)
-  return n
-}
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July',
+  'August', 'September', 'October', 'November', 'December']
+const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
-function monthParam(offset) {
-  const d = monthDate(offset)
+function shiftMonth(ym, by) {
+  const [y, m] = ym.split('-').map(Number)
+  const d = new Date(y, m - 1 + by, 1)
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
 }
 
-function monthLabel(offset) {
-  return monthDate(offset).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
+function thisMonth() {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
 }
 
-// Convert an `<input type="month">` value ("YYYY-MM") into an offset from the current month
-function offsetFromMonthValue(value) {
-  const [y, m] = value.split('-').map(Number)
-  const now = monthDate(0)
-  return (y - now.getFullYear()) * 12 + (m - 1 - now.getMonth())
+const money = (n, cents = true) => `$${cents ? fmtAmt(Math.abs(n)) : Math.round(Math.abs(n)).toLocaleString('en-US')}`
+
+// OKLCH -> sRGB hex. The scale is designed in OKLCH (even steps in perceived
+// lightness), but emitted as RGB so the contrast checker in
+// scripts/verify-contrast.mjs can read the painted color.
+function oklchHex(L, C, h) {
+  const a = C * Math.cos(h * Math.PI / 180), b = C * Math.sin(h * Math.PI / 180)
+  const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3
+  const m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3
+  const s = (L - 0.0894841775 * a - 1.2914855480 * b) ** 3
+  const lin = [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+    -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+    -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s]
+  return '#' + lin.map(x => {
+    const v = x <= 0.0031308 ? 12.92 * x : 1.055 * x ** (1 / 2.4) - 0.055
+    return Math.round(Math.min(1, Math.max(0, v)) * 255).toString(16).padStart(2, '0')
+  }).join('')
 }
 
-// ── Count-up hook ─────────────────────────────────────────────────────────────
-
-function useCountUp(target, duration = 720) {
-  const reduceMotion = useReducedMotion()
-  const [val, setVal] = useState(0)
-  const animate = Boolean(target) && !reduceMotion
-  useEffect(() => {
-    if (!animate) return
-    const start = performance.now()
-    let raf
-    const tick = (now) => {
-      const t = Math.min((now - start) / duration, 1)
-      const ease = 1 - Math.pow(1 - t, 3) // cubic ease-out
-      setVal(target * ease)
-      if (t < 1) raf = requestAnimationFrame(tick)
-      else setVal(target)
-    }
-    raf = requestAnimationFrame(tick)
-    return () => cancelAnimationFrame(raf)
-  }, [target, duration, animate])
-  // Nothing to animate: show the end value directly rather than syncing it
-  // into state from the effect.
-  if (!target) return 0
-  if (reduceMotion) return target
-  return val
-}
-
-// ── Skeleton primitives ───────────────────────────────────────────────────────
-
-function Skel({ h = '0.85rem', w = '100%', r = 6, style }) {
-  return <div className="dash-skeleton" style={{ height: h, width: w, borderRadius: r, ...style }} />
-}
-
-function SkelLines({ n = 4 }) {
-  const ws = ['72%', '88%', '60%', '80%', '66%', '78%', '55%', '82%']
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
-      {Array.from({ length: n }, (_, i) => <Skel key={i} w={ws[i % ws.length]} />)}
-    </div>
-  )
-}
-
-// ── Stat card ─────────────────────────────────────────────────────────────────
-
-function StatCard({ label, value, delta, lastLabel, type, delay = 0, selected = false, onSelect }) {
-  const reduceMotion = useReducedMotion()
-  const absVal   = Math.abs(value)
-  const counted  = useCountUp(absVal)
-  const absDelta = Math.abs(delta ?? 0)
-  const hasDelta = delta !== null && delta !== undefined && delta !== 0
-
-  let arrow = '', deltaDesc = '', deltaClass = 'dash-delta-neutral'
-  if (hasDelta) {
-    if (type === 'spending') {
-      if (delta < 0) { arrow = '↑'; deltaDesc = `$${fmtAmt(absDelta)} more than ${lastLabel}`;   deltaClass = 'dash-delta-worse'  }
-      else           { arrow = '↓'; deltaDesc = `$${fmtAmt(absDelta)} less than ${lastLabel}`;    deltaClass = 'dash-delta-better' }
-    } else if (type === 'income') {
-      if (delta > 0) { arrow = '↑'; deltaDesc = `$${fmtAmt(absDelta)} more than ${lastLabel}`;   deltaClass = 'dash-delta-better' }
-      else           { arrow = '↓'; deltaDesc = `$${fmtAmt(absDelta)} less than ${lastLabel}`;    deltaClass = 'dash-delta-worse'  }
-    } else {
-      if (delta > 0) { arrow = '↑'; deltaDesc = `$${fmtAmt(absDelta)} better than ${lastLabel}`; deltaClass = 'dash-delta-better' }
-      else           { arrow = '↓'; deltaDesc = `$${fmtAmt(absDelta)} worse than ${lastLabel}`;   deltaClass = 'dash-delta-worse'  }
-    }
+// Two bands with a gap between them, so a day is either light (ink text,
+// at least 7.6:1) or dark (white text, at least 4.9:1); a continuous ramp put
+// mid-shade days where neither reached 4.5:1. r is 0..1.
+function heat(r) {
+  if (r <= 0) return null
+  if (r < 0.2) {
+    const t = r / 0.2
+    return { bg: oklchHex(0.93 - 0.19 * t, 0.025 + 0.035 * t, 22), dark: false }
   }
-
-  // Spending is stored negative. It comes out positive only when friends paid
-  // back more than was spent that month (reimbursements reduce spending), so
-  // showing the magnitude in red would read as money spent — the opposite.
-  const paidBackMore = type === 'spending' && value > 0
-
-  const valueClass = type === 'spending'
-    ? (paidBackMore ? 'color-positive' : 'color-negative')
-    : type === 'income'
-      ? 'color-positive'
-      : value >= 0 ? 'color-positive' : 'color-negative'
-
-  const displayValue = type === 'net' || paidBackMore
-    ? `${value >= 0 ? '+' : '−'}$${fmtAmt(counted)}`
-    : `$${fmtAmt(counted)}`
-
-  // Stable final value for screen readers — the count-up animation shouldn't be narrated mid-flight
-  const finalValue = type === 'net' || paidBackMore
-    ? `${value >= 0 ? 'plus' : 'minus'} $${fmtAmt(absVal)}${paidBackMore ? ', paid back more than you spent' : ''}`
-    : `$${fmtAmt(absVal)}`
-
-  return (
-    <motion.button
-      type="button"
-      className={`dash-stat-card${selected ? ' active' : ''}`}
-      aria-pressed={selected}
-      aria-label={`${label}: ${finalValue}. ${hasDelta ? deltaDesc + '. ' : ''}Show ${label.toLowerCase()} transactions for this month`}
-      onClick={onSelect}
-      initial={reduceMotion ? false : { opacity: 0, y: 16 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.28, ease: [0.25, 0.1, 0.25, 1], delay: reduceMotion ? 0 : delay }}
-    >
-      <div className="dash-stat-label-row">
-        <span className="dash-stat-label">{label}</span>
-        <span className="dash-stat-chevron" aria-hidden="true">›</span>
-      </div>
-      <div className={`dash-stat-value ${valueClass}`}>{displayValue}</div>
-      {paidBackMore && <div className="dash-stat-delta dash-delta-neutral">Paid back more than you spent</div>}
-      {hasDelta &&<div className={`dash-stat-delta ${deltaClass}`}>{arrow} {deltaDesc}</div>}
-    </motion.button>
-  )
+  const t = Math.min(1, (r - 0.2) / 0.8)
+  return { bg: oklchHex(0.56 - 0.18 * t, 0.1 + 0.05 * t, 22), dark: true }
 }
 
-// ── Main component ────────────────────────────────────────────────────────────
+// One unusually large day (tuition) would turn every other day white. Days
+// above the cap are simply darkest, and their amount is printed anyway.
+function scaleCap(values) {
+  const v = values.filter(x => x > 0).sort((a, b) => a - b)
+  if (!v.length) return 1
+  const q3 = v[Math.floor(v.length * 0.75)]
+  return Math.max(1, Math.min(v[v.length - 1], q3 * 3))
+}
 
-export default function DashboardView({ onUpload, onViewHistory, onViewAccounts, onViewMerchants, onViewAccuracy, onViewReview, reviewCount = 0, userBadge, migrationBanner }) {
-  const [monthOffset, setMonthOffset] = useState(0)
-  // The last response, tagged with the request it answers. Loading is derived
-  // from whether that tag matches the request currently wanted.
-  const [result, setResult] = useState(null) // { key, data, failed }
+// ── Data ──────────────────────────────────────────────────────────────────────
 
-  const param = monthParam(monthOffset)
-  const label = monthLabel(monthOffset)
-  const atCurrentMonth = monthOffset >= 0
-
-  const [reloadToken, setReloadToken] = useState(0)
-  const retry = () => setReloadToken(n => n + 1)
-
-  const requestKey = `${param}:${reloadToken}`
+function useFetch(url) {
+  const [state, setState] = useState({ url: null, data: null, failed: false })
+  const [token, setToken] = useState(0)
   useEffect(() => {
+    if (!url) return
     let cancelled = false
-    const key = `${param}:${reloadToken}`
-    apiFetch(`/dashboard?month=${param}`)
-      .then(r => {
-        if (!r.ok) throw new Error(`status ${r.status}`)
-        return r.json()
-      })
-      .then(d => { if (!cancelled) setResult({ key, data: d, failed: false }) })
-      .catch(() => { if (!cancelled) setResult({ key, data: null, failed: true }) })
+    apiFetch(url)
+      .then(r => { if (!r.ok) throw new Error(String(r.status)); return r.json() })
+      .then(d => { if (!cancelled) setState({ url, token, data: d, failed: false }) })
+      .catch(() => { if (!cancelled) setState({ url, token, data: null, failed: true }) })
     return () => { cancelled = true }
-  }, [param, reloadToken])
-  const loading = result?.key !== requestKey
-  const loadFailed = !loading && result.failed
-  const data = loading ? null : result.data
-
-  return (
-    <div className="dashboard-page">
-      <div className="dashboard-nav">
-        <span className="dashboard-title">Finance</span>
-        <div className="dashboard-nav-right">
-          <button className="nav-link" onClick={onViewMerchants}>Merchants</button>
-          <button className="nav-link" onClick={onViewReview}>
-            Review{reviewCount > 0 && <span className="nav-count">{reviewCount}</span>}
-          </button>
-          <button className="nav-link" onClick={onViewAccuracy}>Categorizer</button>
-          <button className="nav-link" onClick={onViewAccounts}>Accounts</button>
-          <button className="nav-link" onClick={onViewHistory}>History →</button>
-          <button className="nav-link" onClick={onUpload}>↑ Upload</button>
-          {userBadge}
-        </div>
-      </div>
-
-      {migrationBanner}
-
-      <div className="dashboard-month-bar">
-        <nav className="dash-month-nav" aria-label="Month navigation">
-          <button
-            type="button"
-            className="dash-month-step"
-            onClick={() => setMonthOffset(o => o - 1)}
-            aria-label={`View ${monthLabel(monthOffset - 1)}`}
-          >
-            ‹
-          </button>
-          <h1 className="dash-month-label" aria-live="polite">{label}</h1>
-          <button
-            type="button"
-            className="dash-month-step"
-            onClick={() => setMonthOffset(o => o + 1)}
-            disabled={atCurrentMonth}
-            aria-label={atCurrentMonth ? 'Already viewing the current month' : `View ${monthLabel(monthOffset + 1)}`}
-          >
-            ›
-          </button>
-          <label className="dash-month-jump">
-            <span className="sr-only">Jump to a specific month</span>
-            <input
-              type="month"
-              className="dash-month-input"
-              value={param}
-              max={monthParam(0)}
-              onChange={e => {
-                if (!e.target.value) return
-                setMonthOffset(Math.min(offsetFromMonthValue(e.target.value), 0))
-              }}
-            />
-          </label>
-        </nav>
-      </div>
-
-      {loading ? (
-        <DashboardSkeleton />
-      ) : loadFailed ? (
-        <div className="dash-load-error" role="alert">
-          <p className="dash-load-error-text">
-            <strong>Could not load dashboard data.</strong> The server may be unreachable, or this account may not have any statements yet.
-          </p>
-          <button type="button" className="dash-retry-btn" onClick={retry}>Try again</button>
-        </div>
-      ) : (
-        <DashboardBody data={data} monthParam={param} monthLabel={label} onViewHistory={onViewHistory} />
-      )}
-    </div>
-  )
+  }, [url, token])
+  const current = state.url === url && state.token === token
+  return { data: current ? state.data : null, loading: Boolean(url) && !current, failed: current && state.failed, retry: () => setToken(t => t + 1) }
 }
 
-// ── Skeleton layout ───────────────────────────────────────────────────────────
+// ── Main ──────────────────────────────────────────────────────────────────────
 
-function DashboardSkeleton() {
-  return (
-    <div className="dashboard-body" style={{ paddingTop: '1.25rem' }}>
-      <div className="dash-stat-row">
-        {[0, 1, 2].map(i => (
-          <div key={i} className="dash-stat-card" style={{ cursor: 'default' }}>
-            <Skel h="0.7rem" w="70px" style={{ marginBottom: '0.65rem' }} />
-            <Skel h="1.75rem" w="110px" />
-          </div>
-        ))}
-      </div>
-      <div className="dash-middle-row">
-        <div className="dash-card"><SkelLines n={5} /></div>
-        <div className="dash-card"><SkelLines n={4} /></div>
-      </div>
-      <div className="dash-card dash-recent-card"><SkelLines n={8} /></div>
-    </div>
-  )
-}
+export default function DashboardView({ onUpload }) {
+  const latest = thisMonth()
+  const [month, setMonth] = useState(latest)
+  const [focus, setFocus] = useState(null)   // { kind: 'day', day } | { kind: 'category', category } | { kind: 'spending'|'income' }
 
-// ── Transaction table (shared by Recent Transactions and drill-down) ─────────
+  const summary = useFetch(`/dashboard?month=${month}`)
+  const calendar = useFetch(`/dashboard/calendar?month=${month}`)
+  const loading = summary.loading || calendar.loading
+  const failed = summary.failed || calendar.failed
 
-function TransactionTable({ rows, caption, reduceMotion, baseDelay = 0 }) {
-  return (
-    <div className="table-scroll">
-    <table className="dash-recent-table">
-      <caption className="sr-only">{caption}</caption>
-      <thead>
-        <tr>
-          <th scope="col" className="sr-only">Date</th>
-          <th scope="col" className="sr-only">Description</th>
-          <th scope="col" className="sr-only">Account</th>
-          <th scope="col" className="sr-only">Amount</th>
-          <th scope="col" className="sr-only">Category</th>
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((t, i) => (
-          <motion.tr
-            key={i}
-            className="dash-recent-row"
-            initial={reduceMotion ? false : { opacity: 0, x: -6 }}
-            animate={{ opacity: 1, x: 0 }}
-            transition={{ duration: 0.2, ease: 'easeOut', delay: baseDelay + i * 0.04 }}
-          >
-            <td className="dash-txn-date">{t.date || '—'}</td>
-            <td className="dash-txn-name">{t.display_name || t.description}</td>
-            <td className="dash-txn-account">{t.account_name || ''}</td>
-            <td className={`dash-txn-amount ${t.amount < 0 ? 'negative' : 'positive'}`}>
-              {t.amount < 0 ? '−' : '+'}${fmtAmt(Math.abs(t.amount))}
-            </td>
-            <td className="dash-txn-cat">
-              <span className="dash-cat-dot" style={{ background: categoryColor(t.category) }} />
-              {t.category}
-            </td>
-          </motion.tr>
-        ))}
-      </tbody>
-    </table>
-    </div>
-  )
-}
-
-// ── Populated body ────────────────────────────────────────────────────────────
-
-function DashboardBody({ data, monthParam, monthLabel, onViewHistory }) {
-  const {
-    current_month: cm, top_categories, category_count, upcoming_recurring,
-    lapsed_recurring = [], price_changes = [], recent_transactions,
-  } = data
-  const vm = cm.vs_last_month
-  const reduceMotion = useReducedMotion()
-
-  // Trigger bar animations after first paint
-  const [barsPainted, setBarsPainted] = useState(false)
-  useEffect(() => {
-    if (reduceMotion) return
-    const id = requestAnimationFrame(() => setBarsPainted(true))
-    return () => cancelAnimationFrame(id)
-  }, [reduceMotion])
-  const barsReady = reduceMotion || barsPainted
-
-  // Drill-down: pick a stat or a category to see the transactions behind it
-  const [drill, setDrill]         = useState(null) // { key, label, kind, category }
-  // Last drill response, tagged with the drill object and month it answers.
-  const [drillResult, setDrillResult] = useState(null) // { drill, month, txns, failed }
-
-  function toggleDrill(next) {
-    setDrill(prev => (prev && prev.key === next.key) ? null : next)
+  function goTo(next) {
+    if (next > latest) return
+    setMonth(next)
+    setFocus(null)
   }
 
-  function retryDrill() {
-    setDrill(prev => prev && { ...prev }) // new reference re-triggers the fetch effect
-  }
-
+  // Left/right arrows step months, unless the user is typing somewhere.
   useEffect(() => {
-    if (!drill) return
-    let cancelled = false
-    const params = new URLSearchParams({ month: monthParam })
-    if (drill.kind)     params.set('kind', drill.kind)
-    if (drill.category) params.set('category', drill.category)
-    apiFetch(`/dashboard/transactions?${params}`)
-      .then(r => {
-        if (!r.ok) throw new Error(`status ${r.status}`)
-        return r.json()
-      })
-      .then(d => { if (!cancelled) setDrillResult({ drill, month: monthParam, txns: d.transactions, failed: false }) })
-      .catch(() => { if (!cancelled) setDrillResult({ drill, month: monthParam, txns: null, failed: true }) })
-    return () => { cancelled = true }
-  }, [drill, monthParam])
-  const drillCurrent = Boolean(drill) && drillResult?.drill === drill && drillResult.month === monthParam
-  const drillLoading = Boolean(drill) && !drillCurrent
-  const drillTxns    = drillCurrent ? drillResult.txns : null
-  const drillFailed  = drillCurrent && drillResult.failed
+    function onKey(e) {
+      if (e.target.closest?.('input, textarea, select, [contenteditable="true"]') || e.metaKey || e.ctrlKey || e.altKey) return
+      if (e.key === 'ArrowLeft') { goTo(shiftMonth(month, -1)); e.preventDefault() }
+      if (e.key === 'ArrowRight' && month < latest) { goTo(shiftMonth(month, 1)); e.preventDefault() }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
 
-  const introInitial = reduceMotion ? false : { opacity: 0, y: 14 }
+  const [y, m] = month.split('-').map(Number)
 
   return (
-    <motion.div
-      className="dashboard-body"
-      initial={reduceMotion ? false : { opacity: 0, y: 10 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.22, ease: 'easeOut' }}
-    >
-      {/* Stat row — each card staggers 60ms after the previous; click any to see what's behind it */}
-      <div className="dash-stat-row">
-        <StatCard label="Total Spent" value={cm.spending} delta={vm.spending_delta} lastLabel={vm.label} type="spending" delay={0.05}
-          selected={drill?.key === 'spending'} onSelect={() => toggleDrill({ key: 'spending', label: 'Total Spent', kind: 'spending' })} />
-        <StatCard label="Income"      value={cm.income}   delta={vm.income_delta}   lastLabel={vm.label} type="income"   delay={0.11}
-          selected={drill?.key === 'income'} onSelect={() => toggleDrill({ key: 'income', label: 'Income', kind: 'income' })} />
-        <StatCard label="Net"         value={cm.net}      delta={vm.net_delta}      lastLabel={vm.label} type="net"      delay={0.17}
-          selected={drill?.key === 'net'} onSelect={() => toggleDrill({ key: 'net', label: 'Net', kind: null })} />
-      </div>
+    <div className="cal-page">
+      <YearStrip months={calendar.data?.months} current={month} onPick={goTo} loading={calendar.loading}
+        onPrev={() => goTo(shiftMonth(month, -1))} onNext={() => goTo(shiftMonth(month, 1))} canNext={month < latest} />
 
-      {/* Drill-down panel — appears beneath the stat row when a stat or category is selected */}
-      {drill && (
-        <motion.div
-          className="dash-card dash-drilldown"
-          initial={reduceMotion ? false : { opacity: 0, y: -8 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.2, ease: 'easeOut' }}
-        >
-          <div className="dash-drilldown-header">
-            <p className="dash-drilldown-title">
-              <strong>{drill.label}</strong> · {monthLabel}
-              {!drillLoading && drillTxns && (
-                <span className="dash-drilldown-count"> · {drillTxns.length} transaction{drillTxns.length === 1 ? '' : 's'}</span>
-              )}
+      <div className="cal-layout">
+        <main className="cal-main">
+          <MonthHeader
+            year={y} month={m}
+            summary={summary.data?.current_month}
+            calendar={calendar.data}
+            onJump={goTo} monthValue={month} latest={latest}
+            focus={focus} setFocus={setFocus}
+            loading={loading}
+          />
+
+          {calendar.data?.missing_accounts?.length > 0 && (
+            <p className="cal-missing" role="note">
+              No {MONTHS[m - 1]} statement yet from {calendar.data.missing_accounts.join(' and ')}, so its
+              spending and income aren&rsquo;t counted here.{' '}
+              <button type="button" className="cal-inline-link" onClick={onUpload}>Upload it</button>
             </p>
-            <button type="button" className="dash-drilldown-clear" onClick={() => setDrill(null)}>Clear filter</button>
-          </div>
-          <div aria-live="polite">
-            {drillLoading
-              ? <SkelLines n={3} />
-              : drillFailed
-                ? (
-                  <div className="dash-drilldown-error" role="alert">
-                    <p className="dash-drilldown-error-text">
-                      Could not load these transactions. The server may be unreachable.
-                    </p>
-                    <button type="button" className="dash-retry-btn" onClick={retryDrill}>Try again</button>
-                  </div>
-                )
-                : !drillTxns || drillTxns.length === 0
-                  ? <p className="dash-drilldown-empty">No matching transactions in {monthLabel}.</p>
-                  : <TransactionTable rows={drillTxns} caption={`${drill.label} transactions for ${monthLabel}`} reduceMotion={reduceMotion} />
-            }
-          </div>
-        </motion.div>
-      )}
+          )}
 
-      {/* Middle row */}
-      <div className="dash-middle-row">
-
-        {/* Top spending categories */}
-        <motion.div
-          className="dash-card"
-          initial={introInitial}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.28, ease: 'easeOut', delay: reduceMotion ? 0 : 0.23 }}
-        >
-          <h3 className="dash-card-title">Top Spending</h3>
-          {top_categories.length === 0
-            ? <p className="dash-empty">No spending data for {cm.label}</p>
-            : (
-              <>
-                <ul className="dash-cat-list">
-                  {top_categories.map((c, i) => {
-                    const key = `cat:${c.category}`
-                    const selected = drill?.key === key
-                    return (
-                      <li key={c.category}>
-                        <button
-                          type="button"
-                          className={`dash-cat-item${selected ? ' active' : ''}`}
-                          aria-pressed={selected}
-                          aria-label={`${c.category}: $${fmtAmt(c.amount)}, ${c.pct.toFixed(0)} percent of spending. Show ${c.category} transactions for this month`}
-                          onClick={() => toggleDrill({ key, label: c.category, category: c.category })}
-                        >
-                          <span className="dash-cat-dot" style={{ background: categoryColor(c.category) }} />
-                          <span className="dash-cat-name">{c.category}</span>
-                          <span className="dash-cat-amount">${fmtAmt(c.amount)}</span>
-                          <span className="dash-cat-pct">{c.pct.toFixed(0)}%</span>
-                          <span className="dash-cat-chevron" aria-hidden="true">›</span>
-                          <span className="dash-cat-bar-wrap">
-                            <span
-                              className="dash-cat-bar-fill"
-                              style={{
-                                transform: barsReady ? `scaleX(${c.pct / 100})` : 'scaleX(0)',
-                                background: CATEGORY_COLORS[c.category] ?? 'rgba(var(--ink-rgb),0.18)',
-                                transitionDelay: `${i * 55}ms`,
-                              }}
-                            />
-                          </span>
-                        </button>
-                      </li>
-                    )
-                  })}
-                </ul>
-                {category_count > top_categories.length && (
-                  <p className="dash-cat-more">
-                    +{category_count - top_categories.length} more categor{category_count - top_categories.length === 1 ? 'y' : 'ies'} not shown
-                  </p>
-                )}
-              </>
-            )
-          }
-        </motion.div>
-
-        {/* Upcoming recurring */}
-        <motion.div
-          className="dash-card"
-          initial={introInitial}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.28, ease: 'easeOut', delay: reduceMotion ? 0 : 0.29 }}
-        >
-          <h3 className="dash-card-title">Upcoming Charges</h3>
-          {upcoming_recurring.length === 0
-            ? <p className="dash-empty">No upcoming charges</p>
-            : (
-              <ul className="dash-recurring-list">
-                {upcoming_recurring.map((r, i) => {
-                  const urgency = r.days_until <= 3 ? 'urgent-red' : r.days_until <= 7 ? 'urgent-yellow' : ''
-                  return (
-                    <li key={i} className={`dash-recurring-item ${urgency}`}>
-                      <div className="dash-recurring-main">
-                        <span className="dash-recurring-name">{r.display_name}</span>
-                        <span className="dash-recurring-amount">${fmtAmt(Math.abs(r.typical_amount))}</span>
-                      </div>
-                      <div className="dash-recurring-meta">
-                        <span className="dash-type-badge">{r.type.replace('_', ' ')}</span>
-                        <span className={`dash-days-until ${urgency}`}>
-                          {r.days_until === 0 ? 'today' : `in ${r.days_until} day${r.days_until === 1 ? '' : 's'}`}
-                        </span>
-                      </div>
-                    </li>
-                  )
-                })}
-              </ul>
-            )
-          }
-        </motion.div>
-      </div>
-
-      {/* Price changes — a subscription that quietly went up */}
-      {price_changes.length > 0 && (
-        <motion.div
-          className="dash-card dash-alert-card"
-          initial={introInitial}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.28, ease: 'easeOut', delay: reduceMotion ? 0 : 0.31 }}
-        >
-          <h3 className="dash-card-title">Price Changes</h3>
-          <ul className="dash-recurring-list">
-            {price_changes.map((p, i) => (
-              <li key={i} className="dash-recurring-item">
-                <div className="dash-recurring-main">
-                  <span className="dash-recurring-name">{p.display_name}</span>
-                  <span className="dash-recurring-amount">
-                    ${fmtAmt(Math.abs(p.from))} → ${fmtAmt(Math.abs(p.to))}
-                  </span>
-                </div>
-                <div className="dash-recurring-meta">
-                  <span className={`dash-delta-badge ${p.pct >= 0 ? 'up' : 'down'}`}>
-                    {p.pct >= 0 ? '+' : ''}{p.pct}%
-                  </span>
-                  <span className="dash-days-until">
-                    {p.annual_delta >= 0 ? '+' : '−'}${fmtAmt(Math.abs(p.annual_delta))}/yr · since {p.changed_on}
-                  </span>
-                </div>
-              </li>
-            ))}
-          </ul>
-        </motion.div>
-      )}
-
-      {/* Lapsed — stopped charging: cancelled, or a failed payment */}
-      {lapsed_recurring.length > 0 && (
-        <motion.div
-          className="dash-card dash-alert-card"
-          initial={introInitial}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.28, ease: 'easeOut', delay: reduceMotion ? 0 : 0.33 }}
-        >
-          <div className="dash-card-header">
-            <div>
-              <h3 className="dash-card-title">Stopped Charging</h3>
-              <p className="dash-card-subtitle">Cancelled, or a payment that failed quietly</p>
+          {failed ? (
+            <div className="cal-error" role="alert">
+              <p>This month couldn&rsquo;t be loaded. The server may not be running.</p>
+              <button type="button" className="cal-btn" onClick={() => { summary.retry(); calendar.retry() }}>Try again</button>
             </div>
+          ) : (
+            <Calendar
+              year={y} month={m}
+              calendar={calendar.data}
+              loading={calendar.loading}
+              focus={focus} setFocus={setFocus}
+            />
+          )}
+
+          <Ledger month={month} monthName={MONTHS[m - 1]} focus={focus} setFocus={setFocus}
+            recent={summary.data?.recent_transactions} />
+        </main>
+
+        <aside className="cal-side" aria-label="This month">
+          {summary.data && <Sidebar data={summary.data} focus={focus} setFocus={setFocus} monthName={MONTHS[m - 1]} />}
+          <SettleUpCard />
+        </aside>
+      </div>
+    </div>
+  )
+}
+
+// ── Year strip ────────────────────────────────────────────────────────────────
+
+// Arrows at either end step the month you're viewing by one; the strip slides
+// with it (it always shows the 12 months ending at the selected one).
+function YearStrip({ months, current, onPick, loading, onPrev, onNext, canNext }) {
+  const [cy, cm] = current.split('-').map(Number)
+  const prevName = `${MONTHS[(cm + 10) % 12]} ${cm === 1 ? cy - 1 : cy}`
+  const nextName = `${MONTHS[cm % 12]} ${cm === 12 ? cy + 1 : cy}`
+  return (
+    <div className="cal-strip">
+      <button type="button" className="cal-strip-arrow" onClick={onPrev}
+        aria-label={`Previous month, ${prevName}`} title={`${prevName} (left arrow key)`}>‹</button>
+      <YearMonths months={months} current={current} onPick={onPick} loading={loading} />
+      <button type="button" className="cal-strip-arrow" onClick={onNext} disabled={!canNext}
+        aria-label={canNext ? `Next month, ${nextName}` : 'Already on the latest month'}
+        title={canNext ? `${nextName} (right arrow key)` : 'Already on the latest month'}>›</button>
+    </div>
+  )
+}
+
+function YearMonths({ months, current, onPick, loading }) {
+  const cap = useMemo(() => scaleCap((months || []).flatMap(mo => Object.values(mo.days))), [months])
+  // Where the strip scrolls (narrow screens), keep the selected month in view:
+  // it is always the last one, so on a phone it started off-screen.
+  const ref = useRef(null)
+  useEffect(() => {
+    const el = ref.current
+    if (el) el.scrollTo({ left: el.scrollWidth, behavior: 'instant' })
+  }, [months, current])
+  if (loading && !months) return <div className="cal-year cal-year-loading" aria-hidden="true" />
+  if (!months) return <div className="cal-year" />
+  return (
+    <nav className="cal-year" ref={ref} aria-label="12 months ending at the selected month">
+      {months.map(mo => {
+        const [yy, mm] = mo.month.split('-').map(Number)
+        const lead = new Date(yy, mm - 1, 1).getDay()
+        const len = new Date(yy, mm, 0).getDate()
+        const on = mo.month === current
+        return (
+          <button key={mo.month} type="button" className={`cal-year-month${on ? ' on' : ''}`}
+            aria-current={on ? 'date' : undefined}
+            aria-label={`${MONTHS[mm - 1]} ${yy}: ${money(mo.total)} spent`}
+            title={on ? `${MONTHS[mm - 1]} ${yy}, showing now` : `Open ${MONTHS[mm - 1]} ${yy}`}
+            onClick={() => onPick(mo.month)}>
+            <span className="cal-year-head">
+              <span>{MONTHS[mm - 1].slice(0, 3)}{mm === 1 ? ` ’${String(yy).slice(2)}` : ''}</span>
+              <b>{money(mo.total, false)}</b>
+            </span>
+            <span className="cal-year-grid" aria-hidden="true">
+              {Array.from({ length: lead }, (_, i) => <i key={`l${i}`} className="blank" />)}
+              {Array.from({ length: len }, (_, i) => {
+                const h = heat(Math.min(1, (mo.days[i + 1] || 0) / cap))
+                return <i key={i} style={h ? { background: h.bg } : undefined} />
+              })}
+            </span>
+          </button>
+        )
+      })}
+    </nav>
+  )
+}
+
+// ── Header ────────────────────────────────────────────────────────────────────
+
+function MonthHeader({ year, month, summary, calendar, onJump, monthValue, latest, focus, setFocus, loading }) {
+  const days = calendar?.months?.[11]?.days || {}
+  const spentDays = Object.values(days).filter(v => v > 0).length
+  const heaviest = Object.entries(days).sort((a, b) => b[1] - a[1])[0]
+  const vm = summary?.vs_last_month
+  const spent = summary ? -summary.spending : 0
+  const more = vm ? -vm.spending_delta : 0
+
+  const figure = (kind, label, value, cls) => (
+    <button type="button" className={`cal-figure${focus?.kind === kind ? ' on' : ''}`}
+      aria-pressed={focus?.kind === kind}
+      onClick={() => setFocus(f => f?.kind === kind ? null : { kind })}>
+      <span>{label}</span><b className={cls}>{value}</b>
+    </button>
+  )
+
+  return (
+    <div className="cal-head">
+      <div className="cal-head-title">
+        <h1 className="cal-month"><span>{MONTHS[month - 1].slice(0, 3)}</span> <small>{year}</small></h1>
+        {/* Stepping a month is the arrows beside the year strip; this reaches
+            anything older than the strip shows. */}
+        <div className="cal-steps">
+          <label className="cal-jump">
+            <span>Jump to</span>
+            <input type="month" value={monthValue} max={latest}
+              onChange={e => e.target.value && onJump(e.target.value)} />
+          </label>
+        </div>
+      </div>
+      <div className="cal-head-text" aria-live="polite">
+        {loading || !summary ? <p className="cal-lede cal-lede-loading">Loading {MONTHS[month - 1]}…</p> : spentDays === 0 ? (
+          <p className="cal-lede">Nothing spent in {MONTHS[month - 1]} {year}, or no statement covers it yet.</p>
+        ) : (
+          <p className="cal-lede">
+            <b className="spend">{money(spent)}</b> spent across {spentDays} day{spentDays === 1 ? '' : 's'}
+            {vm && Math.abs(more) >= 0.01 && <>, {money(more)} {more > 0 ? 'more' : 'less'} than {vm.label}</>}.
+            {heaviest && spentDays > 1 && <> The heaviest day was the {ordinal(+heaviest[0])}, {money(heaviest[1], false)}.</>}
+          </p>
+        )}
+        {summary && (
+          <div className="cal-figures">
+            {figure('spending', 'Spent', money(spent), 'spend')}
+            {figure('income', 'Income', money(summary.income), 'earn')}
+            <span className="cal-figure static"><span>Net</span><b>{summary.net < 0 ? '−' : '+'}{money(summary.net)}</b></span>
           </div>
-          <ul className="dash-recurring-list">
-            {lapsed_recurring.map((r, i) => (
-              <li key={i} className="dash-recurring-item">
-                <div className="dash-recurring-main">
-                  <span className="dash-recurring-name">{r.display_name}</span>
-                  <span className="dash-recurring-amount">${fmtAmt(Math.abs(r.typical_amount))}</span>
-                </div>
-                <div className="dash-recurring-meta">
-                  <span className="dash-type-badge">{(r.type || '').replace('_', ' ')}</span>
-                  <span className="dash-days-until">
-                    last charged {r.last_seen} · {r.days_since_last} days ago
-                  </span>
-                </div>
-              </li>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function ordinal(n) {
+  const s = ['th', 'st', 'nd', 'rd'], v = n % 100
+  return n + (s[(v - 20) % 10] || s[v] || s[0])
+}
+
+// ── Calendar ──────────────────────────────────────────────────────────────────
+
+function Calendar({ year, month, calendar, loading, focus, setFocus }) {
+  const lead = new Date(year, month - 1, 1).getDay()
+  const len = new Date(year, month, 0).getDate()
+  const today = new Date()
+  const isCurrent = today.getFullYear() === year && today.getMonth() + 1 === month
+  const category = focus?.kind === 'category' ? focus.category : null
+
+  const values = useMemo(() => {
+    const out = {}
+    if (!calendar) return out
+    for (let d = 1; d <= len; d++) {
+      out[d] = category
+        ? Math.max(0, calendar.days_by_category?.[d]?.[category] || 0)
+        : Math.max(0, calendar.months[11].days[d] || 0)
+    }
+    return out
+  }, [calendar, category, len])
+  const cap = scaleCap(Object.values(values))
+
+  return (
+    <div className={`cal-grid${loading ? ' loading' : ''}`} role="grid" aria-label={`${MONTHS[month - 1]} ${year}, spending per day${category ? `, ${category} only` : ''}`}>
+      <div role="row" className="cal-row cal-dow">
+        {DOW.map(d => <span key={d} role="columnheader">{d}</span>)}
+      </div>
+      <div role="row" className="cal-row cal-days">
+        {Array.from({ length: lead }, (_, i) => <span key={`b${i}`} className="cal-day blank" aria-hidden="true" />)}
+        {Array.from({ length: len }, (_, i) => {
+          const day = i + 1
+          const v = values[day] || 0
+          const h = heat(Math.min(1, v / cap))
+          const future = isCurrent && day > today.getDate()
+          const selected = focus?.kind === 'day' && focus.day === day
+          return (
+            <button key={day} type="button" role="gridcell"
+              className={`cal-day${h ? ' has' : ''}${h?.dark ? ' dark' : ''}${future ? ' future' : ''}${selected ? ' selected' : ''}`}
+              style={h ? { background: h.bg } : undefined}
+              aria-selected={selected}
+              aria-label={`${MONTHS[month - 1]} ${day}: ${v ? `${money(v)} spent` : 'nothing spent'}${category ? ` on ${category}` : ''}`}
+              disabled={loading}
+              onClick={() => setFocus(f => f?.kind === 'day' && f.day === day ? null : { kind: 'day', day })}>
+              <span className="cal-day-n">{day}</span>
+              {v > 0 && <span className="cal-day-v">{money(v, false)}</span>}
+            </button>
+          )
+        })}
+      </div>
+      {category && (
+        <p className="cal-filter-note">
+          Showing {category} only. <button type="button" className="cal-inline-link" onClick={() => setFocus(null)}>Show everything</button>
+        </p>
+      )}
+    </div>
+  )
+}
+
+// ── Transactions under the calendar ──────────────────────────────────────────
+
+function Ledger({ month, monthName, focus, setFocus, recent }) {
+  const params = new URLSearchParams({ month })
+  if (focus?.kind === 'category') params.set('category', focus.category)
+  if (focus?.kind === 'spending' || focus?.kind === 'income') params.set('kind', focus.kind)
+  const { data, loading, failed, retry } = useFetch(focus ? `/dashboard/transactions?${params}` : null)
+
+  let rows = recent || []
+  let title = 'Latest transactions'
+  let note = 'All accounts, newest first'
+  if (focus) {
+    const all = data?.transactions || []
+    if (focus.kind === 'day') {
+      const dd = String(focus.day).padStart(2, '0')
+      rows = all.filter(t => (t.date || '').slice(3, 5) === dd)
+      title = `${monthName} ${focus.day}`
+    } else {
+      rows = all
+      title = focus.kind === 'category' ? `${focus.category} in ${monthName}` : `${focus.kind === 'spending' ? 'Spending' : 'Income'} in ${monthName}`
+    }
+    note = loading ? 'Loading…' : `${rows.length} transaction${rows.length === 1 ? '' : 's'}`
+  }
+
+  return (
+    <section className="cal-ledger" aria-live="polite">
+      <div className="cal-section-head">
+        <h2>{title}</h2>
+        <span>{note}</span>
+        {focus && <button type="button" className="cal-inline-link" onClick={() => setFocus(null)}>Clear</button>}
+      </div>
+      {failed ? (
+        <p className="cal-empty">These transactions couldn&rsquo;t be loaded. <button type="button" className="cal-inline-link" onClick={retry}>Try again</button></p>
+      ) : !loading && rows.length === 0 ? (
+        <p className="cal-empty">{focus?.kind === 'day' ? 'Nothing spent that day.' : 'No transactions yet. Upload a statement to see them here.'}</p>
+      ) : (
+        <div className="cal-table-wrap">
+        <table className="cal-table">
+          <caption className="sr-only">{title}</caption>
+          <thead><tr><th scope="col">Date</th><th scope="col">Merchant</th><th scope="col">Account</th><th scope="col">Category</th><th scope="col" className="num">Amount</th></tr></thead>
+          <tbody>
+            {rows.map((t, i) => (
+              <tr key={i}>
+                <td className="muted">{(t.date || '').slice(0, 5)}</td>
+                <td>{t.display_name || t.description}</td>
+                <td className="muted">{t.account_name || ''}</td>
+                <td><span className="cal-cat"><i style={{ background: categoryColor(t.category) }} />{t.category}</span></td>
+                <td className={`num ${t.amount > 0 ? 'earn' : ''}`}>{t.amount < 0 ? '−' : '+'}{money(t.amount)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        </div>
+      )}
+    </section>
+  )
+}
+
+// ── Sidebar ───────────────────────────────────────────────────────────────────
+
+function Sidebar({ data, focus, setFocus, monthName }) {
+  const { top_categories: cats, category_count, upcoming_recurring: upcoming, lapsed_recurring: lapsed = [], price_changes: changes = [] } = data
+  const topAmt = cats[0]?.amount || 1
+  return (
+    <>
+      <section className="cal-side-block">
+        <h2>Where it went</h2>
+        {cats.length === 0 ? <p className="cal-empty">No spending in {monthName}.</p> : (
+          <ul className="cal-cats">
+            {cats.map(c => {
+              const on = focus?.kind === 'category' && focus.category === c.category
+              return (
+                <li key={c.category}>
+                  <button type="button" className={`cal-cat-row${on ? ' on' : ''}`} aria-pressed={on}
+                    aria-label={`${c.category}: ${money(c.amount)}, ${Math.round(c.pct)} percent. Show only ${c.category} on the calendar`}
+                    onClick={() => setFocus(f => f?.kind === 'category' && f.category === c.category ? null : { kind: 'category', category: c.category })}>
+                    <span>{c.category}</span><b>{money(c.amount)}</b>
+                    <span className="cal-cat-bar"><i style={{ width: `${100 * c.amount / topAmt}%`, background: categoryColor(c.category) }} /></span>
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        )}
+        {category_count > cats.length && <p className="cal-more">and {category_count - cats.length} more</p>}
+      </section>
+
+      <section className="cal-side-block">
+        <h2>Coming up</h2>
+        {upcoming.length === 0 ? <p className="cal-empty">No recurring charges due.</p> : (
+          <ul className="cal-list">
+            {upcoming.map((r, i) => (
+              <li key={i}><span>{r.display_name}<small>{r.days_until === 0 ? 'today' : `in ${r.days_until} day${r.days_until === 1 ? '' : 's'}`}</small></span><b>{money(r.typical_amount)}</b></li>
             ))}
           </ul>
-        </motion.div>
+        )}
+      </section>
+
+      {changes.length > 0 && (
+        <section className="cal-side-block">
+          <h2>Price changes</h2>
+          <ul className="cal-list">
+            {changes.map((p, i) => (
+              <li key={i}><span>{p.display_name}<small>since {p.changed_on}, {p.annual_delta >= 0 ? '+' : '−'}{money(p.annual_delta)} a year</small></span><b>{money(p.from)} → {money(p.to)}</b></li>
+            ))}
+          </ul>
+        </section>
       )}
 
-      <SettleUpCard reduceMotion={reduceMotion} introInitial={introInitial} />
-
-      {/* Recent transactions */}
-      <motion.div
-        className="dash-card dash-recent-card"
-        initial={introInitial}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.28, ease: 'easeOut', delay: reduceMotion ? 0 : 0.35 }}
-      >
-        <div className="dash-card-header">
-          <div>
-            <h3 className="dash-card-title">Recent Transactions</h3>
-            <p className="dash-card-subtitle">Across all accounts — not limited to the month above</p>
-          </div>
-          <button className="nav-link" style={{ fontSize: '0.85rem' }} onClick={onViewHistory}>View all →</button>
-        </div>
-        {recent_transactions.length === 0
-          ? <p className="dash-empty">Upload a statement to see transactions</p>
-          : <TransactionTable rows={recent_transactions} caption="Most recent transactions across all accounts"
-              reduceMotion={reduceMotion} baseDelay={reduceMotion ? 0 : 0.38} />
-        }
-      </motion.div>
-    </motion.div>
+      {lapsed.length > 0 && (
+        <section className="cal-side-block">
+          <h2>Stopped charging</h2>
+          <ul className="cal-list">
+            {lapsed.map((r, i) => (
+              <li key={i}><span>{r.display_name}<small>last charged {r.days_since_last} days ago</small></span><b className="muted">{money(r.typical_amount)}</b></li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </>
   )
 }

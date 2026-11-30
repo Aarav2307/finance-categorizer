@@ -7,7 +7,7 @@ function defaultLabel() {
   return new Date().toLocaleString('default', { month: 'long', year: 'numeric' })
 }
 
-export default function UploadScreen({ onUpload, onViewHistory, onViewAccounts, onViewDashboard, error, userBadge, accounts = [],
+export default function UploadScreen({ onUpload, error, accounts = [],
                                        blockedUpload = null, onForceUpload, onDismissBlocked, busy = false, draft = null }) {
   // `draft` is the last attempt that didn't go through (App keeps it across
   // the remount the loading skeleton causes), so a failed or blocked upload
@@ -79,14 +79,6 @@ export default function UploadScreen({ onUpload, onViewHistory, onViewAccounts, 
 
   return (
     <div className="upload-screen">
-      <nav className="upload-nav">
-        <button className="back-btn" onClick={onViewDashboard}>← Dashboard</button>
-        <div className="upload-nav-right">
-          <button className="nav-link" onClick={onViewAccounts}>Accounts</button>
-          <button className="nav-link" onClick={onViewHistory}>History →</button>
-          {userBadge}
-        </div>
-      </nav>
 
       <motion.div className="upload-hero" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.22, ease: 'easeOut' }}>
         <div className="upload-badge"><Sparkles size={11} aria-hidden="true" /> AI-Powered · Runs Locally</div>
