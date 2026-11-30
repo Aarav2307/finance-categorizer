@@ -731,10 +731,54 @@ def categorize(txns: list[dict]) -> list[dict]:
             console.print(f"[yellow]Categorization unavailable for {len(chunk)} transaction(s): {e}[/yellow]")
             results.extend(_unreviewed(chunk))
 
+    results = _sanitize(results, txns)
+
     # Guarantee one result per input, whatever the model returned.
-    seen = {r.get("id") for r in results if isinstance(r, dict)}
+    seen = {r["id"] for r in results}
     results.extend(_unreviewed([t for t in txns if t["id"] not in seen]))
     return results
+
+
+def _sanitize(results: list, txns: list[dict]) -> list[dict]:
+    """
+    Keep only replies the caller can index safely: a dict, for an id we asked
+    about, with a string category and a finite confidence in [0, 1]. Anything
+    else is dropped, and the backfill marks that row Other for review.
+
+    A model reply missing "category" used to raise KeyError in main.py and fail
+    the whole upload — exactly what tier 3 promises never to do.
+    """
+    import math
+
+    wanted = {t["id"] for t in txns}
+    clean: list[dict] = []
+    seen: set = set()
+    dropped = 0
+    for r in results:
+        if not isinstance(r, dict):
+            dropped += 1
+            continue
+        rid = r.get("id")
+        # A model echoing ids back as strings ("0") still answered the question.
+        if isinstance(rid, str) and rid.strip().lstrip("-").isdigit():
+            rid = int(rid.strip())
+        category = r.get("category")
+        if rid not in wanted or rid in seen or not isinstance(category, str):
+            dropped += 1
+            continue
+        try:
+            confidence = float(r.get("confidence", 0.0))
+        except (TypeError, ValueError):
+            confidence = 0.0
+        if not math.isfinite(confidence):
+            confidence = 0.0
+        seen.add(rid)
+        clean.append({**r, "id": rid, "category": category,
+                      "confidence": min(max(confidence, 0.0), 1.0)})
+    if dropped:
+        console.print(f"[yellow]Discarded {dropped} malformed model repl{'y' if dropped == 1 else 'ies'}; "
+                      f"affected transactions go to Review as Other.[/yellow]")
+    return clean
 
 
 # ── Cache helpers ─────────────────────────────────────────────────────────────

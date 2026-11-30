@@ -190,3 +190,41 @@ def test_the_confidence_cap_is_unchanged_by_remembering(monkeypatch):
     from categorize import LOCAL_MAX_CONFIDENCE, CONFIDENCE_THRESHOLD, provisional_entry
     assert LOCAL_MAX_CONFIDENCE < CONFIDENCE_THRESHOLD
     assert provisional_entry("Dining", LOCAL_MAX_CONFIDENCE)["confidence"] < CONFIDENCE_THRESHOLD
+
+
+def test_malformed_model_replies_never_fail_the_upload(monkeypatch):
+    """A reply missing "category" used to raise KeyError in main.py and lose
+    the whole statement. Every input must come back with one well-formed
+    result; anything unusable becomes Other at 0.0, i.e. goes to Review."""
+    import categorize as c
+
+    txns = [{"id": i, "desc": f"MERCHANT {i}", "amount": -1.0} for i in range(6)]
+
+    def junk(_chunk):
+        return [
+            {"id": 0, "confidence": 0.5},                           # no category
+            {"id": "1", "category": "Dining", "confidence": 0.6},   # string id: keep
+            "not a dict",
+            {"id": 2, "category": "Shopping", "confidence": float("nan")},
+            {"id": 3, "category": "Health", "confidence": "high"},  # unparseable
+            {"id": 3, "category": "Travel", "confidence": 0.5},     # duplicate id
+            {"id": 99, "category": "Dining", "confidence": 0.5},    # never asked
+            {"id": 4, "category": 7, "confidence": 0.5},            # non-string category
+            {"id": 5, "category": "Groceries", "confidence": 3.0},  # out of range
+        ]
+
+    monkeypatch.setattr(c, "LLM_PROVIDER", "local")
+    monkeypatch.setattr(c, "_categorize_ollama", junk)
+    out = {r["id"]: r for r in c.categorize(txns)}
+
+    assert sorted(out) == list(range(6))
+    for r in out.values():
+        assert isinstance(r["category"], str)
+        assert 0.0 <= r["confidence"] <= 1.0
+    assert out[1]["category"] == "Dining" and out[1]["confidence"] == 0.6
+    assert out[0]["category"] == "Other" and out[0]["confidence"] == 0.0
+    assert out[4]["category"] == "Other" and out[4]["confidence"] == 0.0
+    assert out[2]["confidence"] == 0.0          # NaN neutralised, guess kept
+    assert out[3]["category"] == "Health"       # first reply wins
+    assert out[3]["confidence"] == 0.0
+    assert out[5]["confidence"] == 1.0          # clamped

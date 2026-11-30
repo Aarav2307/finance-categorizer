@@ -17,10 +17,18 @@ export default function UploadScreen({ onUpload, onViewHistory, onViewAccounts, 
   const [newAccountName, setNewAccountName] = useState('')
   const [newAccountType, setNewAccountType] = useState('bank')
   const [submitting, setSubmitting] = useState(false)
+  const [fileError, setFileError] = useState(null)
 
+  // Case-insensitive: banks often name downloads "Statement.PDF", which used
+  // to be ignored without a word, so the drop looked like it hadn't happened.
   function handleFile(file) {
-    if (file && (file.name.endsWith('.csv') || file.name.endsWith('.pdf'))) {
+    if (!file) return
+    const name = file.name.toLowerCase()
+    if (name.endsWith('.csv') || name.endsWith('.pdf')) {
       setPending(file)
+      setFileError(null)
+    } else {
+      setFileError(`“${file.name}” isn’t a CSV or PDF. Download the statement in one of those formats.`)
     }
   }
 
@@ -176,6 +184,12 @@ export default function UploadScreen({ onUpload, onViewHistory, onViewAccounts, 
           onDismiss={onDismissBlocked}
           busy={busy}
         />
+
+        {fileError && (
+          <div className="upload-error" role="alert">
+            <p className="upload-error-text">{fileError}</p>
+          </div>
+        )}
 
         {error && (
           <div className="upload-error" role="alert">
