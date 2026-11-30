@@ -133,7 +133,7 @@ Proof comes from the statement itself:
 | Statement type | Self-check |
 |---|---|
 | Credit card | `Previous Balance − Payments + Purchases = New Balance`, and parsed charges/credits against the printed totals |
-| Bank (running balance) | each row's amount against the balance printed beside it |
+| Bank (running balance) | each row's amount against the balance printed beside it, and — where the statement prints an account summary (UWCU) — each account's last balance against its printed closing balance, which is what catches a row dropped from the end of a section. Without a summary (Chase) the parse is consistent but not proven complete, and the report says so |
 | Anything else | a document full of transaction-shaped lines that parsed to nothing is a parser failure, not an empty statement |
 | A quiet month | zero transactions is accepted only when the opening and closing balances agree — money that moved must have rows explaining it |
 

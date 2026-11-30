@@ -304,6 +304,78 @@ Date_Activity Amount Balance
     assert warnings == []
 
 
+# ── Sub-dollar balances, and proving a section complete ───────────────────────
+# Lines exactly as UWCU printed them in the Oct 2026 money-market section. A
+# balance with no leading digit (".00", ".69") used to fail the line regex, so
+# both rows vanished — and being the last rows of their section, nothing after
+# them could contradict the chain. Only the closing balance in the statement's
+# own account summary can see that.
+
+_MONEY_MARKET = """INVESTOR'S ADVANTAGE
+1000000102
+All Transactions by Date
+Date_Activity______________________________________________Amount______Balance
+09/30 Balance Forward --------------------------------------------> 2,511.49
+10/11 Web Branch:TFR TO SV 000000101 1,000.00- 1,511.49
+10/14 Web Branch:TFR FROM CK 000000101 312.49 1,823.98
+10/20 Web Branch:TFR TO SV 000000101 1,823.98- .00
+10/31 DIVIDEND PAID .69 .69
+Money Market Account Summary
+DEPOSIT ACCOUNT SUMMARY
+Account Balance Dividend-Rate YTD-Divid. YTD-Penalty Maturity
+INVESTOR'S ADVANTAGE 1000000102 .69 .500 40.73
+"""
+
+_SAVINGS = """SAVINGS ACCOUNT
+1000000101
+All Transactions by Date
+Date_Activity______________________________________________Amount______Balance
+09/30 Balance Forward --------------------------------------------> 7.67
+10/20 Web Branch:TFR FROM CK 000000102 1,823.98 1,831.65
+Savings Account Summary
+DEPOSIT ACCOUNT SUMMARY
+Account Balance Dividend-Rate YTD-Divid. YTD-Penalty Maturity
+SAVINGS ACCOUNT 1000000101 1,831.65 .500 13.88
+"""
+
+
+def test_rows_with_a_sub_dollar_balance_are_not_dropped():
+    txns, warnings = _parse_text_statement(_MONEY_MARKET)
+    assert [t["amount"] for t in txns] == [-1000.00, 312.49, -1823.98, 0.69]
+    assert warnings == []
+
+
+def test_closing_balances_prove_each_section_complete():
+    from main import _reconcile_balance_chain
+    text = _MONEY_MARKET + _SAVINGS
+    txns, _ = _parse_text_statement(text)
+    recon = _reconcile_balance_chain(txns, text)
+    assert recon.checked and recon.ok
+    assert len(recon.checks) == 2       # one per account section
+
+
+def test_a_row_dropped_from_the_end_of_a_section_is_caught():
+    """The running balance can't see this: the chain up to the gap is
+    perfectly consistent. The printed closing balance can."""
+    from main import _reconcile_balance_chain
+    text = (_MONEY_MARKET.replace("10/31 DIVIDEND PAID .69 .69\n", "")
+            + _SAVINGS)
+    txns, _ = _parse_text_statement(text)
+    recon = _reconcile_balance_chain(txns, text)
+    assert recon.checked and not recon.ok
+    [gap] = recon.failures
+    assert (gap.actual, gap.expected) == (0.00, 0.69)
+
+
+def test_a_statement_without_an_account_summary_stays_unverifiable():
+    """Chase prints no deposit-account summary; nothing to prove against, and
+    saying so is better than claiming a check that didn't happen."""
+    from main import _reconcile_balance_chain
+    txns, _ = _parse_text_statement(_CLEAN_STATEMENT)
+    recon = _reconcile_balance_chain(txns, _CLEAN_STATEMENT)
+    assert not recon.checked
+
+
 # ── End-to-end against the real scanned statement ─────────────────────────────
 # Skipped when tesseract/poppler aren't installed or the (gitignored, personal)
 # fixture isn't present, same as test_ocr.py.

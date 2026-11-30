@@ -1,4 +1,4 @@
-import hashlib, io, csv, json, re
+import hashlib, io, csv, json, re, string
 from datetime import datetime, timedelta, timezone, date as date_type
 from pathlib import Path
 from typing import Optional
@@ -284,9 +284,12 @@ def _parse_table(table: list) -> list[dict]:
 # The amount's whole-dollar part is optional: UWCU prints sub-dollar debits
 # without a leading zero (".85-", ".90-"), and requiring a digit there dropped
 # those rows silently — two real charges vanished from one statement while the
-# rest of it parsed cleanly. The balance that follows still requires digits.
+# rest of it parsed cleanly. The balance column has the same shape: an account
+# emptied to ".00", or a dividend leaving ".69", dropped the row just the same
+# (two rows of the Oct 2026 money-market section). The closing-balance check
+# in _reconcile_balance_chain is what now catches this class of loss.
 _TXN_LINE_RE = re.compile(
-    r'^(\d{2}/\d{2})\s+(.+?)\s+(-?[\d,]*\.\d{2}-?)\s+([\d,]+\.\d{2})\s*$'
+    r'^(\d{2}/\d{2})\s+(.+?)\s+(-?[\d,]*\.\d{2}-?)\s+([\d,]*\.\d{2})\s*$'
 )
 # Matches UWCU continuation lines: "MM/DD/YY MERCHANT NAME"
 # Distinguished from main lines because date is MM/DD/YY (8 chars) not MM/DD (5 chars).
@@ -690,23 +693,77 @@ def parse_pdf(content: bytes) -> list[dict]:
 # reconciliation. Existing parsers are wrapped, not rewritten: their bodies and
 # tests are untouched, they just gain an explicit reconcile.
 
+_DEPOSIT_SUMMARY_RE = re.compile(r'DEPOSIT\s+ACCOUNT\s+SUMMARY', re.IGNORECASE)
+# "SAVINGS ACCOUNT 1000000101 1,831.65 .500 13.88" — product, account number,
+# then the closing balance as the first figure.
+_SUMMARY_LINE_RE = re.compile(r"^([A-Z][A-Z'&.\- ]+?)\s+(\d{6,})\s+(-?[\d,]*\.\d{2})\b")
+
+
+def _closing_balance_checks(text: str) -> list[formats.ReconcileCheck]:
+    """
+    Each account section ends with a summary printing its closing balance. The
+    last balance the parsed rows reach must equal it — the one check that can
+    see a row dropped from the END of a section, where the running chain has
+    nothing left to contradict it.
+
+    Sections pair with their summary by order, not account number: checking
+    and savings share one member number. A section whose opening balance was
+    unreadable is skipped rather than guessed at.
+    """
+    checks: list[formats.ReconcileCheck] = []
+    last: Optional[float] = None
+    in_summary = False
+    for line in text.splitlines():
+        line = _strip_page_break_marker(line.rstrip())
+        bf = _BALANCE_FORWARD_RE.search(line)
+        if bf:
+            last = _parse_amount(bf.group(1))
+            continue
+        if _BALANCE_FORWARD_ANY_RE.search(line):
+            last = None
+            continue
+        if _DEPOSIT_SUMMARY_RE.search(line):
+            in_summary = True
+            continue
+        if in_summary:
+            m = _SUMMARY_LINE_RE.match(line.strip())
+            if m:
+                printed = _parse_amount(m.group(3))
+                if last is not None and printed is not None:
+                    checks.append(formats.ReconcileCheck(
+                        f"closing balance, {string.capwords(m.group(1).strip().lower())}", printed, last,
+                    ))
+                in_summary, last = False, None
+            continue
+        m = _TXN_LINE_RE.match(line)
+        if m and 'balance' not in m.group(2).lower():
+            bal = _parse_amount(m.group(4))
+            if bal is not None:
+                last = bal
+    return checks
+
+
 def _reconcile_balance_chain(txns: list[dict], text: str) -> formats.ReconcileResult:
     """
-    Bank statements print a running balance per line, so _parse_text_statement
-    already verifies each row against the previous one. That proves internal
-    consistency, not completeness — a row dropped from the end still leaves a
-    consistent chain — so it stays honest about what it did and didn't check.
+    Two checks, both against figures the statement printed itself:
+    - every row's running balance follows from the one before (catches a
+      misread amount — OCR's usual failure);
+    - each account's last balance equals the closing balance in its account
+      summary (catches a dropped row, which a consistent chain can't).
+    A statement with no account summary (Chase) can only get the first, which
+    proves consistency, not completeness — so it says so.
     """
     _, warnings = _parse_text_statement(text)
-    if warnings:
-        checks = [
-            formats.ReconcileCheck(
-                f"running balance at {w['description'][:40]}",
-                w["expected_balance"], w["printed_balance"],
-            )
-            for w in warnings
-        ]
-        return formats.ReconcileResult(checked=True, checks=checks)
+    chain = [
+        formats.ReconcileCheck(
+            f"running balance at {w['description'][:40]}",
+            w["expected_balance"], w["printed_balance"],
+        )
+        for w in warnings
+    ]
+    closing = _closing_balance_checks(text)
+    if chain or closing:
+        return formats.ReconcileResult(checked=True, checks=closing + chain)
     return formats.ReconcileResult.unverifiable(
         "running balances are self-consistent (does not prove no rows were dropped)"
     )
