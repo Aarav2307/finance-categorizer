@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone, date as date_type
 from pathlib import Path
 from typing import Optional
 import pdfplumber
-from recurring import detect_recurring, normalize_merchant
+from recurring import detect_recurring
 
 from fastapi import FastAPI, UploadFile, File, HTTPException, Form, Depends, Security, Query
 from fastapi.middleware.cors import CORSMiddleware
@@ -943,8 +943,10 @@ def enrich_with_recurring(transactions: list, ref: date_type) -> tuple[list, lis
     patterns = detect_recurring(non_transfers, reference_date=ref)
     pattern_map = {p['merchant_key']: p for p in patterns}
     for t in transactions:
-        key = normalize_merchant(t.get('description', ''))
-        if key in pattern_map:
+        # Must be the same identity detect_recurring keys patterns by — a
+        # different normaliser here meant no row ever found its pattern.
+        key = merchant_key(t.get('description', ''))
+        if key and key in pattern_map:
             p = pattern_map[key]
             t['recurring_frequency'] = p['frequency']
             t['recurring_type']      = p['type']

@@ -489,3 +489,25 @@ def test_a_paused_subscription_is_still_kept():
     ]
     patterns = detect_recurring(txns, reference_date=date(2026, 3, 1))
     assert [p["frequency"] for p in patterns] == ["monthly"]
+
+
+# ── enrich_with_recurring (the badge on each row) ─────────────────────────────
+
+def test_enrich_tags_every_row_of_a_detected_pattern():
+    """Patterns are keyed by clean.merchant_key; the tagging pass once looked
+    rows up with a different normaliser, so no row ever carried a badge even
+    though the pattern was detected. Descriptor variants must all be tagged."""
+    import main
+    txns = [
+        {"description": desc, "amount": -15.49, "date": d, "category": "Subscriptions"}
+        for desc, d in [
+            ("NETFLIX.COM",                "01/05/2026"),
+            ("NETFLIX.COM 866-579-7172 CA", "02/05/2026"),
+            ("NETFLIX.COM",                "03/05/2026"),
+            ("NETFLIX.COM 866-579-7172 CA", "04/05/2026"),
+        ]
+    ]
+    tagged, patterns = main.enrich_with_recurring(txns, date(2026, 4, 20))
+    assert patterns, "the pattern itself should be detected"
+    assert all(t.get("recurring_frequency") == "monthly" for t in tagged), \
+        [t.get("recurring_frequency") for t in tagged]
