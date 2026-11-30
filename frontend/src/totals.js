@@ -13,7 +13,7 @@
 // Money moving between your own accounts: neither spending nor income.
 export const NON_CASHFLOW = new Set(['Transfers', 'Credit Card Bill'])
 
-// { spend, income } — spend is a magnitude; a reimbursement makes it negative.
+// { spend, income } — spend is a magnitude; a reimbursement or refund makes it negative.
 export function contribution(t) {
   const amt = Number(t.amount) || 0
   if (NON_CASHFLOW.has(t.category)) return { spend: 0, income: 0 }
@@ -22,6 +22,9 @@ export function contribution(t) {
     if (t.settle_kind === 'income')     return { spend: 0, income: amt }
     return { spend: 0, income: 0 }
   }
+  // A refund (money back in a spending category) undoes spending; only rows
+  // filed under Income count as earnings. See settle.is_refund.
+  if (amt > 0 && t.category !== 'Income') return { spend: -amt, income: 0 }
   return amt < 0 ? { spend: -amt, income: 0 } : { spend: 0, income: amt }
 }
 

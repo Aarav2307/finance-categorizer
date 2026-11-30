@@ -202,3 +202,30 @@ def test_annotate_leaves_no_kind_on_non_peer_rows():
     row["settle_kind"] = "settlement"          # e.g. re-categorized away from Zelle
     settle.annotate([row])
     assert "settle_kind" not in row
+
+
+# ── Refunds ───────────────────────────────────────────────────────────────────
+
+def test_a_refund_reduces_spending_instead_of_counting_as_income():
+    """A $187.78 Newegg order returned in full cost nothing and earned nothing.
+    Filed as Income, the refund inflated both totals by $187.78."""
+    txns = [
+        _spend("10/08/2026", -187.78, "NEWEGG INC. 800-390-1119 CA", category="Shopping"),
+        _spend("10/22/2026", 187.78, "NEWEGG INC. DIAMOND BAR CA CREDIT", category="Shopping"),
+        _spend("10/10/2026", -10.60, "CHIPOTLE 0312 MADISON WI"),
+        {"date": "10/15/2026", "amount": 500.0, "category": "Income", "description": "PAYROLL"},
+    ]
+    s = settle.summarize(txns)
+    assert s["true_spending"] == 10.60
+    assert s["true_income"] == 500.0
+    assert s["refunded"] == 187.78
+    assert settle.contribution(txns[1]) == (-187.78, 0.0)
+    assert _sum_contributions(txns) == (s["true_spending"], s["true_income"])
+
+
+def test_only_income_rows_count_as_earnings():
+    assert settle.is_refund({"amount": 15.0, "category": "Other"})
+    assert not settle.is_refund({"amount": 15.0, "category": "Income"})
+    assert not settle.is_refund({"amount": 15.0, "category": "Transfers"})
+    assert not settle.is_refund({"amount": 15.0, "category": "Zelle"})
+    assert not settle.is_refund({"amount": -15.0, "category": "Shopping"})

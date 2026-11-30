@@ -169,8 +169,12 @@ def summarize(transactions: list[dict], overrides: Optional[dict] = None) -> dic
     )
     earned_income = sum(
         t['amount'] for t in transactions
-        if t.get('amount', 0) > 0 and t.get('category') not in EXCLUDED and t.get('category') != 'Zelle'
+        if t.get('amount', 0) > 0 and t.get('category') == 'Income'
     )
+    # Money back in a spending category is a refund: it undoes a purchase, so
+    # it reduces spending rather than posing as earnings (see is_refund).
+    refunded = sum(t['amount'] for t in transactions if is_refund(t))
+    gross_spend -= refunded
 
     settle_in = settle_out = unclassified_in = unclassified_out = 0.0
     confirmed_income = 0.0
@@ -214,6 +218,7 @@ def summarize(transactions: list[dict], overrides: Optional[dict] = None) -> dic
         'true_spending':        round(true_spending, 2),
         'gross_spending':       round(gross_spend + settle_out, 2),
         'reimbursed':           round(settle_in, 2),
+        'refunded':             round(refunded, 2),
         'true_income':          round(earned_income + confirmed_income, 2),
         'confirmed_peer_income': round(confirmed_income, 2),
         'reported_income':      round(reported_income, 2),
@@ -268,7 +273,7 @@ def contribution(t: dict) -> tuple[float, float]:
     true_spending / true_income exactly — a test holds it to that.
     `frontend/src/totals.js` is a straight port; change both together.
 
-    spend is a magnitude; a reimbursement makes it negative.
+    spend is a magnitude; a reimbursement or a refund makes it negative.
     """
     cat = t.get('category')
     amt = float(t.get('amount', 0) or 0)
@@ -281,7 +286,22 @@ def contribution(t: dict) -> tuple[float, float]:
         if kind == 'income':
             return 0.0, amt
         return 0.0, 0.0               # a transfer awaiting the user's decision
+    if amt > 0 and cat != 'Income':
+        return -amt, 0.0              # a refund undoes spending (is_refund)
     return (-amt, 0.0) if amt < 0 else (0.0, amt)
+
+
+def is_refund(t: dict) -> bool:
+    """
+    Money coming back in a spending category: a return, a merchant credit, a
+    fee reversed. It reduces spending in that category instead of counting as
+    income. Only rows the user files under Income count as earnings — a
+    $187.78 Newegg return is not $187.78 earned, and booking it that way
+    inflated both totals by the same amount.
+    """
+    cat = t.get('category')
+    return (float(t.get('amount', 0) or 0) > 0
+            and cat not in NON_CASHFLOW and cat not in ('Zelle', 'Income'))
 
 
 def needs_review(transactions: list[dict], overrides: Optional[dict] = None) -> list[dict]:
