@@ -108,9 +108,10 @@ def test_statement_reconciles(path):
 # Losses the closing-balance check found in statements already imported.
 # Stated, not hidden: each is a real gap in history/ until the statement is
 # re-read. (gap as parsed − printed, reason)
-KNOWN_GAPS = {
-    "UWCU June 2026.pdf": (-0.02, "OCR read the 06/30 dividend '.02' as '-02', so the row never parsed"),
-}
+#
+# Empty since 2026-11-29: June 2026 was a scan whose OCR read the 06/30
+# dividend '.02' as '-02'; it was replaced with the native PDF from UWCU.
+KNOWN_GAPS: dict = {}
 
 
 # ── Parses must not drift ─────────────────────────────────────────────────────
@@ -147,7 +148,7 @@ BASELINE: dict[str, tuple[int, float, float]] = {
     "UWCU/UWCU Mar 2026.pdf.pdf":            (79,  20415.54, 20894.34),
     "UWCU/UWCU Apr 2026.pdf.pdf":            (93,  12354.29, 22474.35),
     "UWCU/UWCU May 2026.pdf":                (24,  377.05,   916.30),
-    "UWCU/UWCU June 2026.pdf":               (23,  11832.00, 22307.41),
+    "UWCU/UWCU June 2026.pdf":               (24,  11832.00, 22307.43),  # native, was OCR
     "UWCU/UWCU July 2026.pdf":               (16,  3864.04,  25101.12),
     # Pinned 2026-11-29. Each reconciles against the statement itself: every
     # account's closing balance matches its printed summary to the cent.
@@ -314,10 +315,11 @@ def test_history_totals_are_stable():
     # $139.37 of eBay orders that the PAYPAL → Transfers rule used to drop,
     # $42.78 of Venmo payments the VENMO → Transfers rule used to drop, and
     # $90 of wire fees the WIRE TRANSFER rule used to file as Transfers.
-    assert len(txns) == 1244, f"transaction count moved to {len(txns)}"
+    # June is now the native PDF, adding the $0.02 dividend OCR had lost.
+    assert len(txns) == 1245, f"transaction count moved to {len(txns)}"
     assert summary["true_spending"] == 89348.23, \
         f"spending moved to {summary['true_spending']}"
-    assert summary["true_income"] == 44501.00, \
+    assert summary["true_income"] == 44501.02, \
         f"income moved to {summary['true_income']}"
 
 
