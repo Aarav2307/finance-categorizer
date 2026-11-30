@@ -65,7 +65,6 @@ KNOWN_MERCHANTS: dict[str, str] = {
     "FEDEX":          "FedEx",
     "SEPHORA":        "Sephora",
     "COACH USA":      "Coach USA",
-    "COACH":          "Coach USA",
     "UNIQLO":         "Uniqlo",
     "MOOYAH":         "Mooyah",
     "MADISTAN":       "Madistan",
@@ -189,6 +188,10 @@ def clean_description(raw: str) -> str:
             return "Zelle"
 
         bank_name_clean = _remove_middle_initials(name_part)
+        # Every name starts with "", so an empty one used to match the longest
+        # contact and pin an unnamed transfer on a real person.
+        if not bank_name_clean.strip():
+            return "Zelle"
 
         best_match = None
         best_len = 0

@@ -13,7 +13,7 @@ is about refusing to answer when there isn't one. Measured against 890 real
 transactions, a plain median+MAD z-score produced 21 flags, nearly all noise.
 Each guard below removed a specific class of it:
 
-  MIN_OCCURRENCES   4 visits is not a spending habit, so there is nothing for a
+  MIN_OCCURRENCES   Fewer than 5 visits is not a spending habit, so there is nothing for a
                     charge to be unusual against.
   MAX_REL_MAD       Amazon ranges $4.98–$101.28. Its variance IS its norm, so a
                     $101 charge there is unremarkable while the same rule would
@@ -39,6 +39,21 @@ from typing import Iterable, Optional
 
 from clean import merchant_key
 from recurring import _is_blocked
+
+
+def date_sort_key(d) -> str:
+    """
+    A date string in an order that sorts chronologically: "2026-11-23".
+
+    Statements store MM/DD/YYYY, which sorts as text by month first, so
+    "12/04/2025" came after "11/23/2026" and last_seen was a year off.
+    ISO dates pass through; anything unrecognised sorts first.
+    """
+    s = str(d or "")
+    m = re.match(r'^(\d{1,2})/(\d{1,2})/(\d{4})', s)
+    if m:
+        return f"{m.group(3)}-{int(m.group(1)):02d}-{int(m.group(2)):02d}"
+    return s if re.match(r'^\d{4}-\d{2}-\d{2}', s) else ""
 
 # A charge must clear BOTH of these to be unusual: twice the usual amount and
 # at least $20 more than it. Either alone flags noise — see the module docstring.
@@ -161,7 +176,7 @@ def summarize(
             _find_anomalies(key, rows, amounts, median, dismissed) if eligible else []
         )
 
-        dates = sorted(str(t.get('date') or '') for t in rows if t.get('date'))
+        dates = sorted((str(t['date']) for t in rows if t.get('date')), key=date_sort_key)
         merchants.append({
             'key':           key,
             'display_name':  display_name,

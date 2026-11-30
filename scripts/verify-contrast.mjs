@@ -3,7 +3,11 @@
 // effective background/foreground pairing is wrong after the cascade.
 import { chromium } from 'playwright'
 
-const TOKEN = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJzbmFwQHRlc3QuY29tIiwiZXhwIjoxNzg3MzA5NzIxfQ.cvTug_G42R7SES6ErKSBucxbmAUM4kGgj6NZsneS4yc'
+// A login token for the running backend. Tokens are signed with the key in
+// .secret_key (or $SECRET_KEY), so mint one locally:
+//   FC_TOKEN=$(./venv/bin/python -c "import main; print(main.create_token('snap@test.com'))")
+const TOKEN = process.env.FC_TOKEN
+if (!TOKEN) { console.error('Set FC_TOKEN first — see scripts/README.md'); process.exit(1) }
 const USER  = JSON.stringify({ email: 'snap@test.com', first_name: 'Aarav', last_name: 'Agarwal' })
 
 function auditFn() {

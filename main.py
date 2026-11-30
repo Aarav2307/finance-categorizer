@@ -19,7 +19,7 @@ from categorize import (
     normalize, match_rules, match_user_rules, categorize as run_llm,
     load_cache, save_cache, get_category_from_cache,
     provisional_entry, is_provisional,
-    ALLOWED, CACHE_PATH, CONFIDENCE_THRESHOLD, LOCAL_MAX_CONFIDENCE,
+    ALLOWED, CACHE_PATH, LOCAL_MAX_CONFIDENCE,
 )
 from clean import clean_description, merchant_key
 import dedup
@@ -30,7 +30,27 @@ import merchants
 import accuracy
 
 # ── Auth config ───────────────────────────────────────────────────────────────
-SECRET_KEY = "change-this-secret-in-production"
+def _secret_key() -> str:
+    """
+    The key login tokens are signed with. It was a constant in this file, so
+    anyone who read the code could sign a valid token for any account.
+
+    SECRET_KEY from the environment (.env) if set; otherwise a random key made
+    once and kept in .secret_key (gitignored), so logins survive a restart.
+    """
+    import os, secrets
+    if os.environ.get("SECRET_KEY"):
+        return os.environ["SECRET_KEY"]
+    path = Path(__file__).parent / ".secret_key"
+    try:
+        return path.read_text().strip()
+    except FileNotFoundError:
+        key = secrets.token_urlsafe(48)
+        path.write_text(key)
+        path.chmod(0o600)
+        return key
+
+SECRET_KEY = _secret_key()
 ALGORITHM = "HS256"
 TOKEN_EXPIRE_DAYS = 7
 
@@ -948,7 +968,13 @@ def parse_csv(content: bytes) -> list[dict]:
                     city_raw = parts[0].strip() if parts else ''
                 desc = _clean_amex_desc(desc, city_raw)
 
-            raw_amt = float(row[amt_key].replace(',', ''))
+            amt_text = (row[amt_key] or '').replace(',', '').strip()
+            # A row with no amount at all (a memo line, a pending hold, a blank
+            # line) isn't a transaction. It used to raise and reject the whole
+            # file; a non-empty amount that isn't a number still does.
+            if not amt_text:
+                continue
+            raw_amt = float(amt_text)
             # AMEX CSVs use positive = charge; our system uses negative = expense
             amount = -raw_amt if is_amex else raw_amt
 
@@ -1066,25 +1092,9 @@ def save_to_history(label: str, transactions: list, summary: list,
 
 # ── Protected endpoints ───────────────────────────────────────────────────────
 
-@app.post("/debug-pdf")
-async def debug_pdf_upload(
-    file: UploadFile = File(...),
-    _: str = Depends(require_auth),
-):
-    """Temporary debug endpoint — returns raw pdfplumber output to help tune the parser."""
-    content = await file.read()
-    result = {"pages": []}
-    with pdfplumber.open(io.BytesIO(content)) as pdf:
-        for i, page in enumerate(pdf.pages, 1):
-            tables = page.extract_tables() or []
-            text = page.extract_text() or ''
-            result["pages"].append({
-                "page": i,
-                "tables": tables,
-                "text_lines": text.splitlines(),
-            })
-    result["parsed_transactions"] = parse_pdf(content)
-    return result
+# Statements here run 35–500 kB (the largest, a scanned PDF). Without a limit
+# one wrong file was read whole into memory and handed to OCR.
+MAX_UPLOAD_BYTES = 25_000_000
 
 
 @app.post("/categorize")
@@ -1099,7 +1109,10 @@ async def categorize_upload(
     force: bool = Form(default=False),
     _: str = Depends(require_auth),
 ):
-    content = await file.read()
+    content = await file.read(MAX_UPLOAD_BYTES + 1)
+    if len(content) > MAX_UPLOAD_BYTES:
+        raise HTTPException(413, f"That file is over {MAX_UPLOAD_BYTES // 1_000_000} MB. "
+                                 "A statement is usually well under 1 MB; check it's the right file.")
     # Everything after the read is blocking work: PDF parsing, OCR and the
     # model, which can take a minute. Run on the event loop, it froze the whole
     # server — no page could load until the upload finished. In a worker
@@ -1198,7 +1211,13 @@ def _categorize_content(content: bytes, filename: str, label: str, account_name:
 
     for t in txns:
         key = merchant_key(t["desc"])
-        if key and key in cache:
+        # A remembered model guess is not the user's word; a rule they wrote is.
+        # The guess used to win, so a rule never fixed a merchant the model had
+        # already (mis)guessed — the opposite of what the README promises.
+        rule_cat = match_user_rules(t["desc"], user_rules)
+        if key and key in cache and is_provisional(cache[key]) and rule_cat:
+            results[t["id"]] = {"category": rule_cat, "confidence": 1.0, "source": "user_rule"}
+        elif key and key in cache:
             cat = get_category_from_cache(cache[key])
             # A remembered guess is not a settled answer: it keeps the low
             # confidence it was given so the row stays in the review queue,
@@ -1217,7 +1236,7 @@ def _categorize_content(content: bytes, filename: str, label: str, account_name:
             # rule exists because the categorizer produced the wrong answer,
             # so it has to be able to beat a built-in that was the cause. The
             # exact-match cache still outranks both — specific beats general.
-            cat = match_user_rules(t["desc"], user_rules)
+            cat = rule_cat
             source = "user_rule"
             if not cat:
                 cat, source = match_rules(t["desc"]), "rule"
@@ -1265,10 +1284,12 @@ def _categorize_content(content: bytes, filename: str, label: str, account_name:
             "confidence": r["confidence"],
             "source": "auto" if auto_transfer else r["source"],
             # A remembered guess is as unconfirmed as a fresh one — both wait
-            # in the review queue until the user settles them.
+            # in the review queue until the user settles them. Whatever the
+            # model's confidence: a confident Claude guess used to skip Review
+            # here, then reappear in it on reload (every remembered guess is
+            # provisional), so the flag flipped between the two views.
             "needs_review": (not auto_transfer
-                             and r["source"] in ("llm", "cache_provisional")
-                             and r["confidence"] < CONFIDENCE_THRESHOLD),
+                             and r["source"] in ("llm", "cache_provisional")),
         }
         if account_name:
             txn["account_name"] = account_name
@@ -1682,7 +1703,7 @@ def get_review_queue(_: str = Depends(require_auth)):
         if t.get("account_name"):
             g["accounts"].add(t["account_name"])
         d = str(t.get("date") or "")
-        if d and (g["last_seen"] is None or d[-4:] + d[:5] > str(g["last_seen"])[-4:] + str(g["last_seen"])[:5]):
+        if d and (g["last_seen"] is None or merchants.date_sort_key(d) > merchants.date_sort_key(g["last_seen"])):
             g["last_seen"] = d
 
     out = []
@@ -1751,7 +1772,7 @@ def get_merchants(sort: str = Query(default="total"), _: str = Depends(require_a
     keys = {
         "total":  lambda m: -m["total"],
         "count":  lambda m: -m["count"],
-        "recent": lambda m: str(m["last_seen"] or ""),
+        "recent": lambda m: merchants.date_sort_key(m["last_seen"]),
         "name":   lambda m: m["display_name"].upper(),
     }
     if sort not in keys:
@@ -1912,13 +1933,28 @@ def patch_history_entry(upload_id: str, payload: PatchHistoryPayload, _: str = D
     if not path.exists():
         raise HTTPException(404, "Upload not found")
     data = read_json(path)
-    # settle_kind is derived on every read; storing it would only go stale.
+    # Only a row's category can change here, matched by id. This used to store
+    # whatever list the client sent: rows could be added, dropped or have their
+    # amounts changed, and display-only fields (display_name, recurring_*,
+    # synthetic dates) were written into the statement.
+    stored = {t.get("id"): t for t in data.get("transactions", [])}
+    updates = []
     for t in payload.transactions:
-        if isinstance(t, dict):
-            t.pop("settle_kind", None)
-    data["transactions"] = payload.transactions
+        if not isinstance(t, dict) or t.get("id") not in stored:
+            raise HTTPException(400, "Each transaction must be a row of this upload, identified by its id.")
+        cat = t.get("category")
+        if cat not in ALLOWED:
+            raise HTTPException(400, f"Category must be one of: {', '.join(sorted(ALLOWED))}")
+        updates.append((stored[t["id"]], t))
+    for row, t in updates:
+        if row.get("category") != t["category"]:
+            row["category"] = t["category"]
+            row["source"] = "user_correction"
+            row["confidence"] = 1.0
+        if "needs_review" in t:
+            row["needs_review"] = bool(t["needs_review"])
     totals = {}
-    for t in payload.transactions:
+    for t in data["transactions"]:
         cat = t["category"]
         totals[cat] = round(totals.get(cat, 0.0) + t["amount"], 2)
     data["summary"] = [
@@ -1995,11 +2031,13 @@ def apply_saved_categories(txns: list[dict], cache: dict, user_rules: list) -> N
         if t.get("auto_transfer"):
             continue
         key = merchant_key(t.get("description", ""))
-        if key and key in cache:
+        cat = match_user_rules(t.get("description", ""), user_rules)
+        # A confirmed answer beats a rule (specific beats general); a model's
+        # remembered guess does not — the user's rule does.
+        if key and key in cache and not (is_provisional(cache[key]) and cat):
             t["category"] = get_category_from_cache(cache[key])
             t["needs_review"] = is_provisional(cache[key])
             continue
-        cat = match_user_rules(t.get("description", ""), user_rules)
         if cat:
             t["category"] = cat
             t["source"] = "user_rule"
@@ -2060,6 +2098,15 @@ def _load_all_transactions() -> list[dict]:
 
 # ── Dashboard endpoint ────────────────────────────────────────────────────────
 
+def _parse_month(month: str) -> tuple[int, int]:
+    """(year, month) from "YYYY-MM", or a 400. Slicing alone accepted
+    "2026-13", and date(2026, 13, 1) then failed as a 500."""
+    m = re.fullmatch(r'(\d{4})-(\d{2})', month or "")
+    if not m or not 1 <= int(m.group(2)) <= 12:
+        raise HTTPException(400, "month must be a real month in YYYY-MM format, e.g. 2026-03")
+    return int(m.group(1)), int(m.group(2))
+
+
 @app.get("/dashboard")
 def get_dashboard(month: str = Query(default=None), _: str = Depends(require_auth)):
     from recurring import _parse_date
@@ -2068,10 +2115,7 @@ def get_dashboard(month: str = Query(default=None), _: str = Depends(require_aut
 
     # Parse optional ?month=YYYY-MM, default to current month
     if month:
-        try:
-            cur_y, cur_m = int(month[:4]), int(month[5:7])
-        except (ValueError, IndexError):
-            cur_y, cur_m = today.year, today.month
+        cur_y, cur_m = _parse_month(month)
     else:
         cur_y, cur_m = today.year, today.month
 
@@ -2229,10 +2273,7 @@ def get_dashboard_transactions(
     from recurring import _parse_date
 
     today = date_type.today()
-    try:
-        y, m = int(month[:4]), int(month[5:7])
-    except (ValueError, IndexError):
-        raise HTTPException(status_code=400, detail="month must be in YYYY-MM format")
+    y, m = _parse_month(month)
 
     all_txns = _load_all_transactions()
     _annotate_settle(all_txns, universe=all_txns)
