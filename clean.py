@@ -27,6 +27,10 @@ import re
 
 KNOWN_MERCHANTS: dict[str, str] = {
     "CANTEEN":        "Canteen Vending",
+    # The purchase reads "NEWEGG INC. 800-390-1119 CA" and its refund "NEWEGG
+    # INC. DIAMOND BAR CA CREDIT"; without this they were two merchants, and
+    # the refund was asked about (and guessed Income) on its own.
+    "NEWEGG":         "Newegg",
     "UBER EATS":      "Uber Eats",
     "UBEREATS":       "Uber Eats",
     "PENDING.UBER":   "Uber",
@@ -137,7 +141,16 @@ def _remove_middle_initials(name: str) -> str:
     return " ".join(t for t in tokens if len(t) > 1)
 
 
+# The UWCU Visa (card ending 4324, from Oct 2026) puts a posting reference in
+# front of some descriptions: "F522300M2000IXFRT FRESH MADISON MARKET ...". It
+# is different on every row, so left in place it made each one a new merchant:
+# a saved answer never matched and the row went back to Review every month.
+_CARD_REF_PREFIX_RE = re.compile(r'^F\d{6}[A-Z0-9]{6,12}\s+(?=\S)')
+
+
 def clean_description(raw: str) -> str:
+    if _CARD_REF_PREFIX_RE.match(raw):
+        return clean_description(_CARD_REF_PREFIX_RE.sub('', raw, count=1))
     upper = raw.upper()
 
     # ── Layer 0: pass-through processors ──────────────────────────────────────

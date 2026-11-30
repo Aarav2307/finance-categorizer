@@ -1,7 +1,7 @@
 """Unit tests for clean.py — run with: python -m pytest test_clean.py -v"""
 
 import pytest
-from clean import clean_description
+from clean import clean_description, merchant_key
 
 
 # ── Spec examples (all 15 required cases) ────────────────────────────────────
@@ -256,3 +256,17 @@ def test_card_purchase_mooyah():
 
 def test_card_purchase_chipotle():
     assert clean_description("Card Purchase 10/18 Chipotle 0312 Madison Wi Card 0000") == "Chipotle"
+
+
+def test_card_posting_reference_is_not_part_of_the_merchant():
+    """Each prefix is unique, so a saved answer never matched these rows."""
+    plain = merchant_key("FRESH MADISON MARKET 3361 MADISON WI")
+    assert merchant_key("F522300M2000IXFRT FRESH MADISON MARKET 3361 MADISON WI") == plain
+    assert merchant_key("F522300M5000IXFRT FRESH MADISON MARKET 3361 MADISON WI") == plain
+    assert merchant_key("F522300M3000IXFRT QQ EXPRESS. MADISON WI") == merchant_key("QQ EXPRESS. MADISON WI")
+    assert merchant_key("F522300LY00CHGDDA AUTOMATIC PAYMENT - THANK YOU") == \
+        merchant_key("AUTOMATIC PAYMENT - THANK YOU")
+
+
+def test_a_refund_shares_its_purchase_merchant():
+    assert merchant_key("NEWEGG INC. DIAMOND BAR CA CREDIT") == merchant_key("NEWEGG INC. 800-390-1119 CA")
