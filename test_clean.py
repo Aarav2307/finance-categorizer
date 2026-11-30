@@ -166,6 +166,23 @@ def test_atm_deposit():
     assert clean_description("Atm 7884:Deposit Uw Credit 03/17/26 22:16") == "ATM Deposit"
 
 
+def test_atm_withdrawals_are_one_merchant():
+    """Each withdrawal's descriptor carries its own machine, place and
+    timestamp; keyed raw, a correction never reached the next one and the
+    model was re-asked (and answered "Income") every month."""
+    from clean import merchant_key
+    variants = [
+        "ATM 7884:WITHDRAWAL PAI ATM 09/10/26 22:03",
+        "ATM 7884:Withdrawal UW CREDIT 02/11/26 16:54",
+        "ATM 5527:WITHDRAWAL UW CREDIT 09/24/25 13:23",
+        "ATM:WITHDRAWAL UW CREDIT 03/08/26 23:06",
+    ]
+    assert {clean_description(v) for v in variants} == {"ATM Withdrawal"}
+    assert {merchant_key(v) for v in variants} == {"ATM WITHDRAWAL"}
+    # Deposits stay a separate identity.
+    assert merchant_key("ATM 7884:DEPOSIT UW CREDIT 09/10/26 21:55") == "ATM DEPOSIT"
+
+
 # ── Zelle and Venmo patterns ──────────────────────────────────────────────────
 
 def test_zelle_middle_initial_stripped():

@@ -206,6 +206,12 @@ def clean_description(raw: str) -> str:
         return "Venmo"
     if re.match(r'Atm\s*\d+:Deposit', raw, re.IGNORECASE):
         return "ATM Deposit"
+    # Same shape as deposits: the descriptor carries the machine, location and
+    # a timestamp ("ATM 7884:WITHDRAWAL PAI ATM 09/10/26 22:03"), so without
+    # this every withdrawal was its own merchant — a correction never carried
+    # to the next one, and the model was asked afresh each month.
+    if re.match(r'Atm\s*\d*:\s*Withdrawal', raw, re.IGNORECASE):
+        return "ATM Withdrawal"
 
     card_match = re.match(
         r'Card Purchase\s+\d{2}/\d{2}\s+(.+?)\s+[A-Za-z]+\s+[A-Z]{2}\s+Card\s+\d+',
