@@ -4,9 +4,12 @@ from pathlib import Path
 from typing import Optional
 import pdfplumber
 from recurring import detect_recurring
+from store import DataFileError, read_json, write_json, write_lock
 
 from fastapi import FastAPI, UploadFile, File, HTTPException, Form, Depends, Security, Query
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+import anyio
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from pydantic import BaseModel
 import bcrypt
@@ -67,40 +70,52 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
+# One request that writes at a time. Every write is a load-change-save of a
+# whole file, so two at once (two Review corrections) each saved their own copy
+# and the later one dropped the other's change. Reads aren't held: every save
+# is atomic (store.write_json), so a read never sees a half-written file.
+_WRITE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+
+@app.middleware("http")
+async def one_write_at_a_time(request, call_next):
+    if request.method not in _WRITE_METHODS:
+        return await call_next(request)
+    await anyio.to_thread.run_sync(write_lock.acquire)
+    try:
+        return await call_next(request)
+    finally:
+        write_lock.release()
+
+
+@app.exception_handler(DataFileError)
+def data_file_unreadable(_request, exc: DataFileError):
+    # Raised by a read before any write, so the damaged file is left exactly as
+    # it was — never treated as empty and overwritten.
+    return JSONResponse(status_code=500, content={"detail": (
+        f"{exc.path.name} can't be read ({exc.reason}). Nothing was changed. "
+        "Restore it from your latest backup (~/finance-backup-*.tgz)."
+    )})
+
 # ── User storage ──────────────────────────────────────────────────────────────
 
 def load_users() -> list:
-    try:
-        with open(USERS_PATH) as f:
-            return json.load(f).get("users", [])
-    except FileNotFoundError:
-        return []
+    return read_json(USERS_PATH, {}).get("users", [])
 
 def save_users(users: list):
-    with open(USERS_PATH, "w") as f:
-        json.dump({"users": users}, f, indent=2)
+    write_json(USERS_PATH, {"users": users})
 
 def load_zelle_names() -> dict:
-    try:
-        with open(ZELLE_NAMES_PATH) as f:
-            return json.load(f)
-    except FileNotFoundError:
-        return {}
+    return read_json(ZELLE_NAMES_PATH, {})
 
 def save_zelle_names(names: dict):
-    with open(ZELLE_NAMES_PATH, "w") as f:
-        json.dump(names, f, indent=2)
+    write_json(ZELLE_NAMES_PATH, names)
 
 def load_accounts() -> list:
-    try:
-        with open(ACCOUNTS_PATH) as f:
-            return json.load(f).get("accounts", [])
-    except FileNotFoundError:
-        return []
+    return read_json(ACCOUNTS_PATH, {}).get("accounts", [])
 
 def save_accounts(accounts: list):
-    with open(ACCOUNTS_PATH, "w") as f:
-        json.dump({"accounts": accounts}, f, indent=2)
+    write_json(ACCOUNTS_PATH, {"accounts": accounts})
 
 def seed_default_accounts():
     """Ensure UWCU and Chase exist in the accounts store on first run."""
@@ -1046,8 +1061,7 @@ def save_to_history(label: str, transactions: list, summary: list,
         # filed under whichever account happened to sort next to it.
         "account_name": account_name,
     }
-    with open(HISTORY_DIR / f"{upload_id}.json", "w") as f:
-        json.dump(entry, f, indent=2)
+    write_json(HISTORY_DIR / f"{upload_id}.json", entry)
     return upload_id
 
 # ── Protected endpoints ───────────────────────────────────────────────────────
@@ -1091,10 +1105,9 @@ async def categorize_upload(
     # Same bytes already ingested? Every row would be counted twice.
     incoming_hash = dedup.file_hash(content)
     for path in HISTORY_DIR.glob("*.json"):
-        try:
-            prior = json.load(open(path))
-        except (json.JSONDecodeError, OSError):
-            continue
+        # A damaged upload fails loudly (DataFileError) rather than being
+        # skipped: skipped, its statement could be imported a second time.
+        prior = read_json(path, {})
         if prior.get("source_hash") and prior["source_hash"] == incoming_hash:
             raise HTTPException(
                 409,
@@ -1436,8 +1449,7 @@ def list_history(_: str = Depends(require_auth)):
     cat_cache, user_rules = load_cache(CACHE_PATH), load_user_rules()
     universe = _load_all_transactions()
     for path in sorted(HISTORY_DIR.glob("*.json"), reverse=True):
-        with open(path) as f:
-            data = json.load(f)
+        data = read_json(path)
         _apply_label_date_fallback(data["transactions"], data.get("label", ""))
         apply_saved_categories(data["transactions"], cat_cache, user_rules)
         apply_cc_payment_rule(data["transactions"])
@@ -1468,8 +1480,7 @@ def get_history_entry(upload_id: str, _: str = Depends(require_auth)):
     path = HISTORY_DIR / f"{upload_id}.json"
     if not path.exists():
         raise HTTPException(404, "Upload not found")
-    with open(path) as f:
-        data = json.load(f)
+    data = read_json(path)
     ref = datetime.fromisoformat(data.get("uploaded_at", datetime.now().isoformat())).date()
 
     # Inject synthetic dates for transactions that have none (e.g. UWCU PDFs uploaded
@@ -1513,11 +1524,9 @@ def rename_label(upload_id: str, payload: LabelPayload, _: str = Depends(require
     path = HISTORY_DIR / f"{upload_id}.json"
     if not path.exists():
         raise HTTPException(404, "Upload not found")
-    with open(path) as f:
-        data = json.load(f)
+    data = read_json(path)
     data["label"] = label
-    with open(path, "w") as f:
-        json.dump(data, f, indent=2)
+    write_json(path, data)
     return {"id": upload_id, "label": label}
 
 
@@ -1533,16 +1542,11 @@ def get_recurring(payload: RecurringPayload, _: str = Depends(require_auth)):
 # ── Settle Up ─────────────────────────────────────────────────────────────────
 
 def load_settle_overrides() -> dict:
-    try:
-        with open(SETTLE_OVERRIDES_PATH) as f:
-            return json.load(f)
-    except (FileNotFoundError, json.JSONDecodeError):
-        return {}
+    return read_json(SETTLE_OVERRIDES_PATH, {})
 
 
 def save_settle_overrides(data: dict) -> None:
-    with open(SETTLE_OVERRIDES_PATH, "w") as f:
-        json.dump(data, f, indent=2)
+    write_json(SETTLE_OVERRIDES_PATH, data)
 
 
 def _annotate_settle(txns: list[dict], universe: Optional[list[dict]] = None) -> list[dict]:
@@ -1601,32 +1605,22 @@ def settle_unclassify(key: str = Query(...), _: str = Depends(require_auth)):
 
 
 def load_corrections() -> list:
-    try:
-        with open(CORRECTIONS_LOG_PATH) as f:
-            return json.load(f)
-    except (FileNotFoundError, json.JSONDecodeError):
-        return []
+    return read_json(CORRECTIONS_LOG_PATH, [])
 
 
 def append_correction(entry: dict) -> None:
     log = load_corrections()
     log.append(entry)
-    with open(CORRECTIONS_LOG_PATH, "w") as f:
-        json.dump(log, f, indent=2)
+    write_json(CORRECTIONS_LOG_PATH, log)
 
 
 def load_user_rules() -> list:
-    try:
-        with open(USER_RULES_PATH) as f:
-            rules = json.load(f)
-    except (FileNotFoundError, json.JSONDecodeError):
-        return []
+    rules = read_json(USER_RULES_PATH, [])
     return rules if isinstance(rules, list) else []
 
 
 def save_user_rules(rules: list) -> None:
-    with open(USER_RULES_PATH, "w") as f:
-        json.dump(rules, f, indent=2)
+    write_json(USER_RULES_PATH, rules)
 
 
 class UserRulePayload(BaseModel):
@@ -1725,16 +1719,11 @@ def remove_user_rule(pattern: str = Query(...), _: str = Depends(require_auth)):
 
 
 def load_anomaly_dismissals() -> list:
-    try:
-        with open(ANOMALY_DISMISSALS_PATH) as f:
-            return json.load(f)
-    except (FileNotFoundError, json.JSONDecodeError):
-        return []
+    return read_json(ANOMALY_DISMISSALS_PATH, [])
 
 
 def save_anomaly_dismissals(keys: list) -> None:
-    with open(ANOMALY_DISMISSALS_PATH, "w") as f:
-        json.dump(keys, f, indent=2)
+    write_json(ANOMALY_DISMISSALS_PATH, keys)
 
 
 class AnomalyDismissPayload(BaseModel):
@@ -1867,8 +1856,7 @@ def get_orphaned_uploads(_: str = Depends(require_auth)):
     HISTORY_DIR.mkdir(exist_ok=True)
     orphaned = []
     for path in sorted(HISTORY_DIR.glob("*.json")):
-        with open(path) as f:
-            data = json.load(f)
+        data = read_json(path)
         count = sum(1 for t in data.get("transactions", []) if not t.get("account_name"))
         if count > 0:
             orphaned.append({
@@ -1895,15 +1883,13 @@ def assign_accounts(payload: AssignAccountsPayload, _: str = Depends(require_aut
         path = HISTORY_DIR / f"{a.upload_id}.json"
         if not path.exists():
             continue
-        with open(path) as f:
-            data = json.load(f)
+        data = read_json(path)
         for t in data.get("transactions", []):
             if not t.get("account_name"):
                 t["account_name"] = a.account_name
                 t["account_type"] = a.account_type
                 total += 1
-        with open(path, "w") as f:
-            json.dump(data, f, indent=2)
+        write_json(path, data)
     return {"assigned": total}
 
 
@@ -1915,8 +1901,7 @@ def patch_history_entry(upload_id: str, payload: PatchHistoryPayload, _: str = D
     path = HISTORY_DIR / f"{upload_id}.json"
     if not path.exists():
         raise HTTPException(404, "Upload not found")
-    with open(path) as f:
-        data = json.load(f)
+    data = read_json(path)
     # settle_kind is derived on every read; storing it would only go stale.
     for t in payload.transactions:
         if isinstance(t, dict):
@@ -1930,8 +1915,7 @@ def patch_history_entry(upload_id: str, payload: PatchHistoryPayload, _: str = D
         {"category": k, "total": v}
         for k, v in sorted(totals.items(), key=lambda x: x[1])
     ]
-    with open(path, "w") as f:
-        json.dump(data, f, indent=2)
+    write_json(path, data)
     return {"status": "updated"}
 
 
@@ -1958,16 +1942,17 @@ def _history_fingerprint() -> str:
     return hashlib.md5(json.dumps(payload).encode()).hexdigest()
 
 def _load_recurring_cache() -> dict | None:
+    # Derived data, rebuilt from history whenever it's missing or stale, so a
+    # damaged copy is simply recomputed rather than an error.
     try:
-        with open(RECURRING_CACHE_PATH) as f:
-            return json.load(f)
-    except (FileNotFoundError, json.JSONDecodeError):
+        return read_json(RECURRING_CACHE_PATH, None)
+    except DataFileError:
         return None
 
 def _save_recurring_cache(fingerprint: str, patterns: list) -> None:
-    with open(RECURRING_CACHE_PATH, "w") as f:
-        json.dump({"computed_at": datetime.now(timezone.utc).isoformat(),
-                   "fingerprint": fingerprint, "patterns": patterns}, f)
+    write_json(RECURRING_CACHE_PATH,
+               {"computed_at": datetime.now(timezone.utc).isoformat(),
+                "fingerprint": fingerprint, "patterns": patterns}, indent=None)
 
 def _recurring_cache_valid(cached: dict, fingerprint: str) -> bool:
     if cached.get("fingerprint") != fingerprint:
@@ -2046,8 +2031,7 @@ def _load_all_transactions() -> list[dict]:
     user_rules = load_user_rules()
     all_txns: list[dict] = []
     for path in HISTORY_DIR.glob("*.json"):
-        with open(path) as f:
-            data = json.load(f)
+        data = read_json(path)
         txns = data["transactions"]
         _apply_label_date_fallback(txns, data.get("label", ""))
         apply_saved_categories(txns, cat_cache, user_rules)

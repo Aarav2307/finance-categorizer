@@ -7,6 +7,7 @@ from rich.table import Table
 from rich import box
 
 from clean import merchant_key
+from store import read_json, write_json
 
 load_dotenv(find_dotenv(usecwd=True))
 
@@ -869,15 +870,11 @@ def _sanitize(results: list, txns: list[dict]) -> list[dict]:
 # ── Cache helpers ─────────────────────────────────────────────────────────────
 
 def load_cache(path: Path) -> dict:
-    try:
-        with open(path) as f:
-            return json.load(f)
-    except FileNotFoundError:
-        return {}
+    # Missing → empty; damaged → DataFileError, never empty (see store.py).
+    return read_json(path, {})
 
 def save_cache(path: Path, cache: dict) -> None:
-    with open(path, 'w') as f:
-        json.dump(cache, f, indent=2)
+    write_json(path, cache)
 
 def get_category_from_cache(entry) -> str:
     if isinstance(entry, dict):
