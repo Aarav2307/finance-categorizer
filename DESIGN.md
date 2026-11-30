@@ -161,6 +161,13 @@ One bar on every page: Month, Statements, Merchants, Review (with a red count wh
 - **Calendar:** 7 columns, 88px days (54px on phones). Each day is a button labelled with date and amount; clicking lists that day's transactions below. Future days in the current month are dashed.
 - **Sidebar:** Where it went (click a category to narrow the calendar to it), Coming up, Price changes, Stopped charging, Settle up. Each is a heading over a rule, never a card.
 
+### Review (`ReviewQueue.jsx`)
+- **Queue:** one row per merchant in a single hairline-bordered list: the clean name (click to expand its transactions, ten at a time), the raw bank text in monospace under it, and count · total · last date · accounts on the right.
+- **Picking:** "AI guessed" then the guess as a pre-selected ink chip, "or", up to three alternatives (the categories you've moved that guess to before, then sensible fallbacks), and an "Other…" menu with every category. Confirm says "Save as X" once the choice differs from the guess.
+- **Keyboard:** ↑/↓ move (the focused row gets a 3px ink inset), ↵ confirms, 1–4 pick, U undoes. Never while a menu or field has focus, never with a modifier held.
+- **Undo toast:** ink, bottom centre, 8 seconds, for every confirm, change and "Confirm all as guessed".
+- **Empty state:** a green tick and "Nothing waiting.", then **Recently decided**: one line per merchant, the guess struck through → the category now, with Change.
+
 ### Buttons
 - **Primary:** ink fill, white text, `{rounded.md}`. **Upload statement** is the one red action.
 - **Secondary:** white with a hairline, ink text.

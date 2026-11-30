@@ -1524,9 +1524,11 @@ def save_review(payload: ReviewPayload, _: str = Depends(require_auth)):
     key = merchant_key(payload.description)
     if not key:
         raise HTTPException(400, "That description doesn't name a merchant, so it can't be saved as a rule.")
+    previous = cache.get(key)
     cache[key] = payload.category
     save_cache(CACHE_PATH, cache)
-    return {"status": "saved", "key": key, "category": payload.category}
+    # What was there before goes back to the page, so Undo can put it back.
+    return {"status": "saved", "key": key, "category": payload.category, "previous": previous}
 
 
 @app.get("/cache")
@@ -1559,13 +1561,16 @@ def save_correction(payload: CorrectPayload, _: str = Depends(require_auth)):
     key = merchant_key(payload.description)
     if not key:
         raise HTTPException(400, "That description doesn't name a merchant, so a correction can't be remembered for it.")
+    previous = cache.get(key)
     cache[key] = {"category": payload.category, "source": "user_correction", "confidence": 1.0}
     save_cache(CACHE_PATH, cache)
 
     # The cache write above is destructive — it replaces the guess with the
     # answer. Logging here is what preserves the pair, and is the only record
     # of what the categorizer actually got wrong.
+    logged_at = None
     if payload.predicted_category and payload.predicted_category != payload.category:
+        logged_at = datetime.now().isoformat(timespec="seconds")
         append_correction({
             "key":         key,
             "description": payload.description,
@@ -1573,10 +1578,11 @@ def save_correction(payload: CorrectPayload, _: str = Depends(require_auth)):
             "corrected":   payload.category,
             "source":      payload.predicted_source,
             "confidence":  payload.predicted_confidence,
-            "at":          datetime.now().isoformat(timespec="seconds"),
+            "at":          logged_at,
             "origin":      "logged",
         })
-    return {"status": "saved", "key": key, "category": payload.category}
+    return {"status": "saved", "key": key, "category": payload.category,
+            "previous": previous, "logged_at": logged_at}
 
 
 @app.delete("/cache")
@@ -1953,22 +1959,25 @@ def get_review_queue(_: str = Depends(require_auth)):
     8 statements with no way to work through them — which is why only 8 of 73
     descriptions were ever confirmed.
     """
+    rows = _load_all_transactions()
     groups: dict[str, dict] = {}
-    for t in _load_all_transactions():
+    for t in rows:
         if not t.get("needs_review"):
             continue
         # Rows with no identifiable merchant group under their raw text: they
         # can't share an answer, so each stays its own decision.
         key = merchant_key(t.get("description", "")) or t.get("description", "")
         g = groups.setdefault(key, {
-            "key":         key,
-            "description": t.get("description", ""),
-            "category":    t.get("category"),
-            "confidence":  t.get("confidence"),
-            "count":       0,
-            "total":       0.0,
-            "accounts":    set(),
-            "last_seen":   None,
+            "key":          key,
+            "name":         clean_description(t.get("description", "")) or t.get("description", ""),
+            "description":  t.get("description", ""),
+            "category":     t.get("category"),
+            "confidence":   t.get("confidence"),
+            "count":        0,
+            "total":        0.0,
+            "accounts":     set(),
+            "last_seen":    None,
+            "transactions": [],
         })
         g["count"] += 1
         g["total"] = round(g["total"] + float(t.get("amount", 0)), 2)
@@ -1977,13 +1986,122 @@ def get_review_queue(_: str = Depends(require_auth)):
         d = str(t.get("date") or "")
         if d and (g["last_seen"] is None or merchants.date_sort_key(d) > merchants.date_sort_key(g["last_seen"])):
             g["last_seen"] = d
+        g["transactions"].append({"date": d, "amount": float(t.get("amount", 0)),
+                                  "account": t.get("account_name") or "",
+                                  "description": t.get("description", "")})
 
+    log = load_corrections()
     out = []
     for g in groups.values():
         g["accounts"] = sorted(g["accounts"])
+        g["transactions"].sort(key=lambda x: merchants.date_sort_key(x["date"]), reverse=True)
+        g["alternatives"] = _review_alternatives(g["category"], g["total"], log)
         out.append(g)
     out.sort(key=lambda g: (-g["count"], -abs(g["total"])))
-    return {"pending": out, "count": sum(g["count"] for g in out), "descriptions": len(out)}
+    return {"pending": out, "count": sum(g["count"] for g in out), "descriptions": len(out),
+            "recent": _recent_decisions(log, rows)}
+
+
+# Offered when your past corrections say nothing about a guess. Money in and
+# money out get different ones: a deposit is rarely Dining.
+_ALT_FALLBACK_OUT = ["Shopping", "Dining", "Groceries", "Transfers", "Other"]
+_ALT_FALLBACK_IN = ["Income", "Transfers", "Zelle", "Other"]
+
+
+def _review_alternatives(guess: str | None, total: float, log: list, n: int = 3) -> list:
+    """The categories most likely to be right instead of the guess: the ones
+    you've moved this guess to before, most often first, then fallbacks."""
+    moved: dict[str, int] = {}
+    for e in log:
+        if e.get("predicted") == guess and e.get("corrected") in ALLOWED and e.get("corrected") != guess:
+            moved[e["corrected"]] = moved.get(e["corrected"], 0) + 1
+    ranked = sorted(moved, key=lambda c: -moved[c])
+    fallback = _ALT_FALLBACK_IN if total > 0 else _ALT_FALLBACK_OUT
+    out: list[str] = []
+    for c in ranked + fallback:
+        if c != guess and c not in out:
+            out.append(c)
+    return out[:n]
+
+
+def _recent_decisions(log: list, rows: list, n: int = 8) -> list:
+    """Your latest changes to the AI's guesses, one per merchant, newest
+    first, with the category each merchant has now (you may have changed it
+    again since)."""
+    cache = load_cache(CACHE_PATH)
+    names = {}
+    for t in rows:
+        k = merchant_key(t.get("description", ""))
+        if k and k not in names:
+            names[k] = clean_description(t["description"])
+    out, seen = [], set()
+    for e in sorted(log, key=lambda e: e.get("at") or "", reverse=True):
+        key = e.get("key")
+        if not key or key in seen or key not in names:
+            continue
+        seen.add(key)
+        entry = cache.get(key)
+        now = entry.get("category") if isinstance(entry, dict) else entry
+        out.append({"key": key, "name": names[key], "from": e.get("predicted"),
+                    "to": now or e.get("corrected"), "at": e.get("at")})
+        if len(out) == n:
+            break
+    return out
+
+
+class ConfirmAllPayload(BaseModel):
+    # The merchants the page showed. Anything that arrived in the queue since
+    # isn't confirmed by a click that never saw it.
+    keys: list[str]
+
+
+@app.post("/review/confirm-all")
+def confirm_all(payload: ConfirmAllPayload, _: str = Depends(require_auth)):
+    """Accept the AI's guess for each listed merchant still waiting."""
+    queue = {g["key"]: g for g in get_review_queue()["pending"]}
+    cache = load_cache(CACHE_PATH)
+    previous, confirmed = {}, []
+    for key in payload.keys:
+        g = queue.get(key)
+        # Raw-text groups have no merchant to save an answer under.
+        if not g or g["category"] not in ALLOWED or merchant_key(g["description"]) != key:
+            continue
+        previous[key] = cache.get(key)
+        cache[key] = g["category"]
+        confirmed.append(key)
+    save_cache(CACHE_PATH, cache)
+    return {"confirmed": confirmed, "previous": previous}
+
+
+class UndoPayload(BaseModel):
+    # {merchant key: the saved entry before, or null if there was none}
+    previous: dict[str, Optional[dict | str]]
+    # A change also wrote a corrections-log line; its timestamp, to remove it.
+    logged_at: Optional[str] = None
+
+
+@app.post("/review/undo")
+def undo_review(payload: UndoPayload, _: str = Depends(require_auth)):
+    """Put back what a confirm, change or confirm-all replaced."""
+    cache = load_cache(CACHE_PATH)
+    for key, entry in payload.previous.items():
+        cat = entry.get("category") if isinstance(entry, dict) else entry
+        if entry is not None and cat not in ALLOWED:
+            raise HTTPException(400, f"Can't restore '{key}': unknown category")
+    for key, entry in payload.previous.items():
+        if entry is None:
+            cache.pop(key, None)
+        else:
+            cache[key] = entry
+    save_cache(CACHE_PATH, cache)
+    if payload.logged_at:
+        keys = set(payload.previous)
+        log = load_corrections()
+        kept = [e for e in log if not (e.get("key") in keys and e.get("at") == payload.logged_at
+                                       and e.get("origin") == "logged")]
+        if len(kept) != len(log):
+            write_json(CORRECTIONS_LOG_PATH, kept)
+    return {"restored": sorted(payload.previous)}
 
 
 @app.get("/rules")

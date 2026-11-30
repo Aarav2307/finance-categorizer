@@ -332,3 +332,28 @@ def test_tuition_and_rent_get_readable_names():
 ])
 def test_common_shops_have_their_own_names(raw, name):
     assert clean_description(raw) == name
+
+
+# ── Chase checking descriptors (the account added Nov 2026) ──────────────────
+# Each carries a reference that changes every time; left on, every row was a
+# new merchant and went back to Review.
+
+@pytest.mark.parametrize("raw,name", [
+    ("Zelle Payment To Nikhil A Sharma 30000000001", "Zelle — Nikhil Sharma"),
+    ("Zelle Payment From Dev Se 30000000002", "Zelle — Dev"),
+    ("Zelle Payment To Maya Jpm99D1D9Q4Y", "Zelle — Maya Ortiz"),
+    ("Zelle Payment From Unknown Person 30000000003", "Zelle — Unknown Person"),
+    ("09/24 Online Transfer To Sav ...1234 Transaction#: 30000000004", "Transfer to Savings"),
+    ("Online Transfer From Sav ...1234 Transaction#: 30000000005", "Transfer from Savings"),
+    ("10/28 Payment To Chase Card Ending IN 1234", "Chase Card Payment"),
+    ("Real Time Payment Credit Recd From Aba/Contr Bnk-000000000 From:", "Real-Time Payment Received"),
+    ("Fid Bkg Svc LLC Moneyline Z00000000 Rdxkl Web ID: 0000000000", "Fidelity"),
+    ("ACH:FID BKG SVC LLC -MONEYLINE", "Fidelity"),
+])
+def test_chase_checking_descriptors(raw, name):
+    assert clean_description(raw) == name
+
+
+def test_chase_savings_transfers_share_uwcus_names():
+    assert merchant_key("11/10 Online Transfer To Sav ...1234 Transaction#: 1") == merchant_key("Web Branch:Tfr To Sv 0001")
+    assert merchant_key("Online Transfer From Sav ...1234 Transaction#: 2") == merchant_key("Web Branch:Tfr From Sv 0001")

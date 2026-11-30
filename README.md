@@ -15,7 +15,7 @@ An AI-powered personal finance tool that automatically categorizes bank transact
 - **Months with no activity are kept**, so the archive reads as a continuous run instead of showing a gap. Stored only when nothing in the text looks like a transaction, and — where the statement prints an opening and closing balance — the two agree. A statement that prints no balances can't prove it, and is kept anyway
 - Duplicate detection on upload — the exact same file is refused, so it can't double-count. A *different* statement whose period overlaps one already imported is saved, and the rows it shares with history are listed on upload for you to check
 - **Merchants view** — spending grouped by merchant, with charges that are unusual *for that merchant* flagged inline and dismissable
-- **Review queue** — every category the model guessed at, grouped by merchant, with a count in the nav. Confirming or changing one settles that merchant everywhere it appears
+- **Review queue** — every category the model guessed at, grouped by merchant, with a count in the nav. The likeliest alternatives (from your past corrections) are one key away, every decision can be undone, and recently decided merchants can be changed. Confirming or changing one settles that merchant everywhere it appears
 - **Categorizer report** — which tier categorized what, how often the model was wrong (a floor, not a rate — only mistakes you caught are counted), and one-click rules that fix repeated mistakes. Your rules run ahead of the built-in table and ahead of any model guess the app remembered; a correction you saved for that merchant still beats them all
 - Monthly spending charts with category breakdown
 - Credit card billing cycle support (configurable per card)

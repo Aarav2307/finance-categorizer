@@ -132,7 +132,7 @@ def test_accounts_are_reported_so_a_row_can_be_found(queue):
 
 def test_an_empty_queue_is_not_an_error(queue):
     q = queue([_txn("A", "Dining", needs_review=False)])
-    assert q == {"pending": [], "count": 0, "descriptions": 0}
+    assert q == {"pending": [], "count": 0, "descriptions": 0, "recent": []}
 
 
 # ── The tuition symmetry ──────────────────────────────────────────────────────

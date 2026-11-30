@@ -83,12 +83,16 @@ const surfaces = [
   ['charts',       async p => { await p.click('button.app-nav-link:has-text("Statements")'); await p.waitForSelector('.st-grid'); await p.waitForTimeout(400); await p.locator('button:has-text("Open all of 2026")').first().click(); await p.waitForSelector('.results-page'); await p.waitForTimeout(1800) }],
   ['accounts',     async p => { await p.click('button.app-nav-link:has-text("Accounts")'); await p.waitForTimeout(800) }],
   ['merchants',    async p => { await p.click('button.app-nav-link:has-text("Merchants")'); await p.waitForSelector('.mc-table'); await p.locator('.mc-name').first().click(); await p.waitForTimeout(600) }],
+  ['review',       async p => { await p.click('button.app-nav-link:has-text("Review")'); await p.waitForSelector('.rv-queue, .rv-empty'); if (await p.locator('.rv-name').count()) await p.locator('.rv-name').first().click(); await p.waitForTimeout(600) }],
   ['rules',        async p => { await p.click('button.app-nav-link:has-text("Rules")'); await p.waitForSelector('.ru-steps'); await p.locator('.ru-matches').first().click(); await p.waitForTimeout(600) }],
 ]
 
 let total = 0
 for (const [name, prep] of surfaces) {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+  // FC_API=http://localhost:8001 checks against another backend (a sandbox
+  // copy of the data, say, with a non-empty Review queue).
+  if (process.env.FC_API) await ctx.route('http://localhost:8000/**', r => r.continue({ url: r.request().url().replace('http://localhost:8000', process.env.FC_API) }))
   const page = await ctx.newPage()
   await page.goto('http://localhost:5173')
   await page.evaluate(([t, u]) => { localStorage.setItem('token', t); localStorage.setItem('user', u) }, [TOKEN, USER])

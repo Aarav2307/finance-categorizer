@@ -147,6 +147,29 @@ def _remove_middle_initials(name: str) -> str:
 _CARD_REF_PREFIX_RE = re.compile(r'^F\d{6}[A-Z0-9]{6,12}\s+(?=\S)')
 
 
+def _zelle_name(name_part: str) -> str:
+    """"Zelle — <name>", with a name the bank truncated resolved to the full
+    contact it starts (or is the start of)."""
+    if not name_part:
+        return "Zelle"
+    bank_name_clean = _remove_middle_initials(name_part)
+    # Every name starts with "", so an empty one used to match the longest
+    # contact and pin an unnamed transfer on a real person.
+    if not bank_name_clean.strip():
+        return "Zelle"
+
+    best_match = None
+    best_len = 0
+    for contact in KNOWN_ZELLE_CONTACTS:
+        contact_clean = _remove_middle_initials(contact)
+        if bank_name_clean.startswith(contact_clean) or contact_clean.startswith(bank_name_clean):
+            if len(contact_clean) > best_len:
+                best_match = contact
+                best_len = len(contact_clean)
+
+    return f"Zelle — {best_match if best_match else name_part.title()}"
+
+
 def clean_description(raw: str) -> str:
     if _CARD_REF_PREFIX_RE.match(raw):
         return clean_description(_CARD_REF_PREFIX_RE.sub('', raw, count=1))
@@ -183,26 +206,30 @@ def clean_description(raw: str) -> str:
     if re.match(r'Web Branch:Zelle', raw, re.IGNORECASE):
         name_part = re.sub(r'^Web Branch:Zelle\s*', '', raw, flags=re.IGNORECASE).strip()
         name_part = re.sub(r'\s*\d{3}-\d{3}-\d{4}\s*$', '', name_part).strip()
+        return _zelle_name(name_part)
 
-        if not name_part:
-            return "Zelle"
+    # Chase checking: "Zelle Payment To <Name> 31400000000", "Zelle Payment From
+    # <First> A <Last> 31500000000", "Zelle Payment To <Name> Jpm99Dxxxxxx". The
+    # trailing reference is new on every payment, so left on, each one was a
+    # new merchant that went back to Review.
+    m = re.match(r'Zelle Payment (?:To|From)\s+(.*?)(?:\s+(?:Jpm\w+|\d{6,}))?\s*$', raw, re.IGNORECASE)
+    if m:
+        return _zelle_name(m.group(1).strip())
 
-        bank_name_clean = _remove_middle_initials(name_part)
-        # Every name starts with "", so an empty one used to match the longest
-        # contact and pin an unnamed transfer on a real person.
-        if not bank_name_clean.strip():
-            return "Zelle"
-
-        best_match = None
-        best_len = 0
-        for contact in KNOWN_ZELLE_CONTACTS:
-            contact_clean = _remove_middle_initials(contact)
-            if bank_name_clean.startswith(contact_clean) or contact_clean.startswith(bank_name_clean):
-                if len(contact_clean) > best_len:
-                    best_match = contact
-                    best_len = len(contact_clean)
-
-        return f"Zelle — {best_match if best_match else name_part.title()}"
+    # Chase checking to Chase savings: "09/24 Online Transfer To Sav ...0000
+    # Transaction#: 30900000000". Same money movement as UWCU's "Tfr To Sv",
+    # so the same name; the account digits and transaction number stay out.
+    m = re.match(r'(?:\d{2}/\d{2}\s+)?Online Transfer (To|From) Sav\b', raw, re.IGNORECASE)
+    if m:
+        return f"Transfer {m.group(1).lower()} Savings"
+    if re.match(r'(?:\d{2}/\d{2}\s+)?Payment To Chase Card\b', raw, re.IGNORECASE):
+        return "Chase Card Payment"
+    if re.match(r'Real Time Payment Credit\b', raw, re.IGNORECASE):
+        return "Real-Time Payment Received"
+    # Fidelity's ACH name with an account and per-transfer code on the end
+    # ("FID BKG SVC LLC MONEYLINE Z00000000 ABCDE"): one account, so one merchant.
+    if re.match(r'(?:ACH\s*:?\s*)?Fid Bkg Svc\b', raw, re.IGNORECASE):
+        return "Fidelity"
 
     if re.match(r'Web Branch:Tfr From Ck', raw, re.IGNORECASE):
         return "Transfer from Checking"
