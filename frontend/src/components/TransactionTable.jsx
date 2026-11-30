@@ -1,13 +1,8 @@
 import { useState, useRef, useEffect } from 'react'
 import { motion } from 'framer-motion'
-import { fmtAmt } from '../format'
-import { CATEGORY_COLORS, mutedPillStyle } from '../constants'
+import { fmtAmt, fmtMoney } from '../format'
+import { CATEGORIES, CATEGORY_COLORS, mutedPillStyle } from '../constants'
 import { NON_CASHFLOW, contribution, sumTotals } from '../totals'
-
-const CATEGORIES = [
-  'Credit Card Bill', 'Dining', 'Education', 'Entertainment', 'Groceries', 'Health', 'Housing',
-  'Income', 'Other', 'Shopping', 'Subscriptions', 'Transfers', 'Transport', 'Utilities', 'Zelle',
-]
 
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
@@ -35,9 +30,9 @@ async function exportPDF(label) {
   const { default: jsPDF } = await import('jspdf')
   const { default: html2canvas } = await import('html2canvas')
 
-  const BG = '#faf9f7'
-  const PADDING = 40  // px on each side at scale 2 (effective 80px)
-  const PDF_W = 900   // logical px width for PDF pages
+  // html2canvas needs a concrete colour: read the --bg-surface token (the sheet
+  // the captured cards sit on) rather than restating its hex.
+  const BG = getComputedStyle(document.documentElement).getPropertyValue('--bg-surface').trim() || '#faf9f7'
 
   // Elements to hide during capture
   const hideEls = [
@@ -49,15 +44,19 @@ async function exportPDF(label) {
   const prevDisplay = hideEls.map(el => el.style.display)
   hideEls.forEach(el => { el.style.display = 'none' })
 
-  // Inject a centered title above the table
+  // Inject a centered title at the top of the table card. It goes inside
+  // .table-wrap (not before it) because only the section elements below are
+  // captured — a sibling title never reached the PDF. Ink on the sheet, set in
+  // the Headline serif (DESIGN.md); it used to be white from the dark theme.
   const titleEl = document.createElement('div')
   titleEl.style.cssText = `
-    text-align:center; color:#fff; font-size:28px; font-weight:700;
-    padding: 24px 0 12px; letter-spacing:0.02em;
+    text-align:center; color:var(--text-primary); font-family:var(--font-display);
+    font-size:28px; font-weight:600; letter-spacing:-0.015em;
+    padding: 24px 0 12px;
   `
   titleEl.textContent = label || 'Transactions'
   const tableWrap = document.querySelector('.table-wrap')
-  tableWrap?.parentElement?.insertBefore(titleEl, tableWrap)
+  tableWrap?.prepend(titleEl)
 
   const scrollY = window.scrollY
   window.scrollTo(0, 0)
@@ -189,9 +188,13 @@ function getStatementPeriod(yr, mo, cycleDay) {
   const prevYr = mo === 1 ? yr - 1 : yr
   const lastDayPrev = new Date(prevYr, prevMo, 0).getDate()
   const startDay = Math.min(cycleDay, lastDayPrev)
+  // The period ends the day before the next one starts, and that start is
+  // clamped the same way: a cycle on the 31st begins Feb 28, not "Feb 31".
+  // Unclamped, Feb 30 rolled over to Mar 2 and the periods overlapped.
+  const lastDayThis = new Date(yr, mo, 0).getDate()
   return {
     start: new Date(prevYr, prevMo - 1, startDay),
-    end: new Date(yr, mo - 1, cycleDay - 1),
+    end: new Date(yr, mo - 1, Math.min(cycleDay, lastDayThis) - 1),
   }
 }
 
@@ -218,8 +221,8 @@ export default function TransactionTable({ transactions, onCorrect, uploadLabel,
   const [exportError, setExportError] = useState('')
   const [filter, setFilter] = useState('')
   const [typeFilter, setTypeFilter] = useState('all')
-  const [monthFilter, setMonthFilter] = useState('')
-  const [categoryFilter, setCategoryFilter] = useState('')
+  const [monthFilter, setMonthFilter] = useState(() => chartFilter?.month || '')
+  const [categoryFilter, setCategoryFilter] = useState(() => chartFilter?.category || '')
   const [zellePersonFilter, setZellePersonFilter] = useState('')
   const [statementFilter, setStatementFilter] = useState(new Set())
   const [showStatementMenu, setShowStatementMenu] = useState(false)
@@ -238,12 +241,16 @@ export default function TransactionTable({ transactions, onCorrect, uploadLabel,
     return () => document.removeEventListener('mousedown', handler)
   }, [])
 
-  // Sync filters when a chart bar is clicked
-  useEffect(() => {
-    if (!chartFilter) return
-    setMonthFilter(chartFilter.month || '')
-    setCategoryFilter(chartFilter.category || '')
-  }, [chartFilter])
+  // Sync filters when a chart bar is clicked. Adjusted during render when the
+  // prop changes (the initial value is applied by the lazy useState above).
+  const [syncedChartFilter, setSyncedChartFilter] = useState(chartFilter)
+  if (chartFilter !== syncedChartFilter) {
+    setSyncedChartFilter(chartFilter)
+    if (chartFilter) {
+      setMonthFilter(chartFilter.month || '')
+      setCategoryFilter(chartFilter.category || '')
+    }
+  }
 
   const availableAccounts = [...new Set(transactions.map(t => t.account_name).filter(Boolean))].sort()
   const hasAccounts = availableAccounts.length > 1
@@ -263,15 +270,15 @@ export default function TransactionTable({ transactions, onCorrect, uploadLabel,
     effectiveAccountObj.cycle_start_day > 1
   )
 
-  // Reset to calendar mode when the toggle becomes hidden
-  useEffect(() => {
-    if (!showBillingToggle) setBillingMode('calendar')
-  }, [showBillingToggle])
+  // Reset to calendar mode when the toggle becomes hidden (adjusted during
+  // render; converges because the condition is false after one update)
+  if (!showBillingToggle && billingMode !== 'calendar') setBillingMode('calendar')
 
-  // In Statement mode on an individual statement, clear month filter (all txns shown)
-  useEffect(() => {
-    if (billingMode === 'statement' && !isCombinedView) setMonthFilter('')
-  }, [billingMode])
+  function chooseBillingMode(mode) {
+    setBillingMode(mode)
+    // In Statement mode on an individual statement, clear month filter (all txns shown)
+    if (mode === 'statement' && !isCombinedView) setMonthFilter('')
+  }
 
   function getYearForMonth(mm) {
     if (year) return parseInt(year, 10)
@@ -403,16 +410,22 @@ export default function TransactionTable({ transactions, onCorrect, uploadLabel,
   )
   const zellePeople = [...new Set(Object.values(zelleCanonicalMap))].sort()
 
-  // Persist any newly discovered aliases so future uploads reuse them
-  const zelleCanonicalMapRef = useRef({})
-  zelleCanonicalMapRef.current = zelleCanonicalMap
+  // Persist any newly discovered aliases so future uploads reuse them. This
+  // deliberately fires only when the transaction count changes; the latest
+  // values are read through a ref that is refreshed after each render (the
+  // first effect runs before the second, so the save sees this render's map).
+  const zelleLatestRef = useRef(null)
   useEffect(() => {
-    if (!onSaveZelleAliases) return
+    zelleLatestRef.current = { zelleCanonicalMap, normalizedAliases, onSaveZelleAliases }
+  })
+  useEffect(() => {
+    const { zelleCanonicalMap: map, normalizedAliases: stored, onSaveZelleAliases: save } = zelleLatestRef.current
+    if (!save) return
     const newAliases = {}
-    for (const [raw, canonical] of Object.entries(zelleCanonicalMapRef.current)) {
-      if (raw !== canonical && !normalizedAliases[raw]) newAliases[raw] = canonical
+    for (const [raw, canonical] of Object.entries(map)) {
+      if (raw !== canonical && !stored[raw]) newAliases[raw] = canonical
     }
-    if (Object.keys(newAliases).length > 0) onSaveZelleAliases(newAliases)
+    if (Object.keys(newAliases).length > 0) save(newAliases)
   }, [transactions.length])
   const showZelleFilter = zellePeople.length > 1
 
@@ -466,6 +479,7 @@ export default function TransactionTable({ transactions, onCorrect, uploadLabel,
           className="filter-input"
           type="text"
           placeholder="Filter by merchant…"
+          aria-label="Filter transactions by merchant"
           value={filter}
           onChange={e => setFilter(e.target.value)}
         />
@@ -516,6 +530,7 @@ export default function TransactionTable({ transactions, onCorrect, uploadLabel,
                 className="month-select"
                 value={monthFilter}
                 onChange={e => setMonthFilter(e.target.value)}
+                aria-label="Filter by month"
               >
                 <option value="">All months</option>
                 {availableMonths.map(mm => (
@@ -532,11 +547,11 @@ export default function TransactionTable({ transactions, onCorrect, uploadLabel,
           <div className="billing-toggle">
             <button
               className={`billing-toggle-btn ${billingMode === 'calendar' ? 'active' : ''}`}
-              onClick={() => setBillingMode('calendar')}
+              onClick={() => chooseBillingMode('calendar')}
             >Calendar</button>
             <button
               className={`billing-toggle-btn ${billingMode === 'statement' ? 'active' : ''}`}
-              onClick={() => setBillingMode('statement')}
+              onClick={() => chooseBillingMode('statement')}
             >Statement</button>
           </div>
         )}
@@ -546,6 +561,7 @@ export default function TransactionTable({ transactions, onCorrect, uploadLabel,
             className="month-select"
             value={categoryFilter}
             onChange={e => setCategoryFilter(e.target.value)}
+            aria-label="Filter by category"
           >
             <option value="">All categories</option>
             {availableCategories.map(c => (
@@ -559,6 +575,7 @@ export default function TransactionTable({ transactions, onCorrect, uploadLabel,
             className="month-select"
             value={zellePersonFilter}
             onChange={e => setZellePersonFilter(e.target.value)}
+            aria-label="Filter Zelle transfers by person"
           >
             <option value="">All Zelle</option>
             {zellePeople.map(p => (
@@ -572,6 +589,7 @@ export default function TransactionTable({ transactions, onCorrect, uploadLabel,
             className="month-select"
             value={accountFilter}
             onChange={e => setAccountFilter(e.target.value)}
+            aria-label="Filter by account"
           >
             <option value="">All accounts</option>
             {availableAccounts.map(a => (
@@ -676,12 +694,12 @@ export default function TransactionTable({ transactions, onCorrect, uploadLabel,
                   {t.display_name || t.description}
                 </td>
                 <td className={t.amount < 0 ? 'negative' : 'positive'}>
-                  {t.amount < 0 ? '−' : '+'}{fmtAmt(Math.abs(t.amount))}
+                  {fmtMoney(t.amount, { signed: true })}
                 </td>
                 <td className={`category-td${editingId === t.id ? ' editing' : ''}`}>
                   {editingId === t.id ? (
                     <div className="category-edit">
-                      <select value={editValue} onChange={e => setEditValue(e.target.value)} autoFocus onClick={e => e.stopPropagation()}>
+                      <select value={editValue} onChange={e => setEditValue(e.target.value)} autoFocus onClick={e => e.stopPropagation()} aria-label={`Category for ${t.description}`}>
                         {CATEGORIES.map(c => <option key={c}>{c}</option>)}
                       </select>
                       <button className="save-edit-btn" onClick={e => { e.stopPropagation(); handleSave(t) }} disabled={savingId === t.id}>
@@ -734,19 +752,19 @@ export default function TransactionTable({ transactions, onCorrect, uploadLabel,
           const total = rawView ? filtered.reduce((s, t) => s + t.amount, 0) : net
           amountEl = (
             <span className={total < 0 ? 'negative' : 'positive'}>
-              Total {categoryFilter}: {total < 0 ? '−' : '+'}{fmtAmt(Math.abs(total))}
+              Total {categoryFilter}: {fmtMoney(total, { signed: true })}
             </span>
           )
         } else if (typeFilter === 'expenses') {
-          amountEl = <span className="negative">Total spent: {spentMag < 0 ? '+' : '−'}{fmtAmt(Math.abs(spentMag))}</span>
+          amountEl = <span className="negative">Total spent: {spentMag < 0 ? '+' : '−'}${fmtAmt(Math.abs(spentMag))}</span>
         } else if (typeFilter === 'income') {
-          amountEl = <span className="positive">Total income: +{fmtAmt(income)}</span>
+          amountEl = <span className="positive">Total income: +${fmtAmt(income)}</span>
         } else {
           amountEl = (
             <span className="totals-both">
-              <span className="negative">Spent: {spentMag < 0 ? '+' : '−'}{fmtAmt(Math.abs(spentMag))}</span>
+              <span className="negative">Spent: {spentMag < 0 ? '+' : '−'}${fmtAmt(Math.abs(spentMag))}</span>
               <span className="totals-dot">·</span>
-              <span className="positive">Income: +{fmtAmt(income)}</span>
+              <span className="positive">Income: +${fmtAmt(income)}</span>
             </span>
           )
         }

@@ -1,4 +1,5 @@
 import { AlertTriangle } from 'lucide-react'
+import { fmtMoney } from '../format'
 
 /**
  * A statement that didn't add up, and wasn't saved.
@@ -37,10 +38,10 @@ export default function BlockedUpload({ blocked, onForce, onDismiss, busy }) {
         <ul className="blocked-upload-checks">
           {failed.map((c, i) => (
             <li key={i}>
-              <strong>{c.name}</strong> — found ${Math.abs(c.actual).toLocaleString(undefined, { minimumFractionDigits: 2 })},
-              statement says ${Math.abs(c.expected).toLocaleString(undefined, { minimumFractionDigits: 2 })}
+              <strong>{c.name}</strong> — found {fmtMoney(Math.abs(c.actual))},
+              statement says {fmtMoney(Math.abs(c.expected))}
               <span className="blocked-upload-delta">
-                {c.delta > 0 ? '+' : '−'}${Math.abs(c.delta).toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                {c.delta > 0 ? '+' : '−'}{fmtMoney(Math.abs(c.delta))}
               </span>
             </li>
           ))}

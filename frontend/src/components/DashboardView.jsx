@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { motion, useReducedMotion } from 'framer-motion'
 import { apiFetch } from '../api'
-import { CATEGORY_COLORS } from '../constants'
+import { CATEGORY_COLORS, categoryColor } from '../constants'
 import SettleUpCard from './SettleUpCard'
 import { fmtAmt } from '../format'
 
@@ -35,9 +35,9 @@ function offsetFromMonthValue(value) {
 function useCountUp(target, duration = 720) {
   const reduceMotion = useReducedMotion()
   const [val, setVal] = useState(0)
+  const animate = Boolean(target) && !reduceMotion
   useEffect(() => {
-    if (!target) { setVal(0); return }
-    if (reduceMotion) { setVal(target); return }
+    if (!animate) return
     const start = performance.now()
     let raf
     const tick = (now) => {
@@ -49,7 +49,11 @@ function useCountUp(target, duration = 720) {
     }
     raf = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(raf)
-  }, [target, duration, reduceMotion])
+  }, [target, duration, animate])
+  // Nothing to animate: show the end value directly rather than syncing it
+  // into state from the effect.
+  if (!target) return 0
+  if (reduceMotion) return target
   return val
 }
 
@@ -137,9 +141,9 @@ function StatCard({ label, value, delta, lastLabel, type, delay = 0, selected = 
 
 export default function DashboardView({ onUpload, onViewHistory, onViewAccounts, onViewMerchants, onViewAccuracy, onViewReview, reviewCount = 0, userBadge, migrationBanner }) {
   const [monthOffset, setMonthOffset] = useState(0)
-  const [data, setData]       = useState(null)
-  const [loading, setLoading] = useState(true)
-  const [loadFailed, setLoadFailed] = useState(false)
+  // The last response, tagged with the request it answers. Loading is derived
+  // from whether that tag matches the request currently wanted.
+  const [result, setResult] = useState(null) // { key, data, failed }
 
   const param = monthParam(monthOffset)
   const label = monthLabel(monthOffset)
@@ -148,19 +152,22 @@ export default function DashboardView({ onUpload, onViewHistory, onViewAccounts,
   const [reloadToken, setReloadToken] = useState(0)
   const retry = () => setReloadToken(n => n + 1)
 
+  const requestKey = `${param}:${reloadToken}`
   useEffect(() => {
     let cancelled = false
-    setLoading(true)
-    setLoadFailed(false)
+    const key = `${param}:${reloadToken}`
     apiFetch(`/dashboard?month=${param}`)
       .then(r => {
         if (!r.ok) throw new Error(`status ${r.status}`)
         return r.json()
       })
-      .then(d => { if (!cancelled) { setData(d); setLoading(false) } })
-      .catch(() => { if (!cancelled) { setData(null); setLoadFailed(true); setLoading(false) } })
+      .then(d => { if (!cancelled) setResult({ key, data: d, failed: false }) })
+      .catch(() => { if (!cancelled) setResult({ key, data: null, failed: true }) })
     return () => { cancelled = true }
   }, [param, reloadToken])
+  const loading = result?.key !== requestKey
+  const loadFailed = !loading && result.failed
+  const data = loading ? null : result.data
 
   return (
     <div className="dashboard-page">
@@ -287,7 +294,7 @@ function TransactionTable({ rows, caption, reduceMotion, baseDelay = 0 }) {
               {t.amount < 0 ? '−' : '+'}${fmtAmt(Math.abs(t.amount))}
             </td>
             <td className="dash-txn-cat">
-              <span className="dash-cat-dot" style={{ background: CATEGORY_COLORS[t.category] ?? '#6e6257' }} />
+              <span className="dash-cat-dot" style={{ background: categoryColor(t.category) }} />
               {t.category}
             </td>
           </motion.tr>
@@ -309,18 +316,18 @@ function DashboardBody({ data, monthParam, monthLabel, onViewHistory }) {
   const reduceMotion = useReducedMotion()
 
   // Trigger bar animations after first paint
-  const [barsReady, setBarsReady] = useState(false)
+  const [barsPainted, setBarsPainted] = useState(false)
   useEffect(() => {
-    if (reduceMotion) { setBarsReady(true); return }
-    const id = requestAnimationFrame(() => setBarsReady(true))
+    if (reduceMotion) return
+    const id = requestAnimationFrame(() => setBarsPainted(true))
     return () => cancelAnimationFrame(id)
   }, [reduceMotion])
+  const barsReady = reduceMotion || barsPainted
 
   // Drill-down: pick a stat or a category to see the transactions behind it
   const [drill, setDrill]         = useState(null) // { key, label, kind, category }
-  const [drillTxns, setDrillTxns] = useState(null)
-  const [drillLoading, setDrillLoading] = useState(false)
-  const [drillFailed, setDrillFailed]   = useState(false)
+  // Last drill response, tagged with the drill object and month it answers.
+  const [drillResult, setDrillResult] = useState(null) // { drill, month, txns, failed }
 
   function toggleDrill(next) {
     setDrill(prev => (prev && prev.key === next.key) ? null : next)
@@ -331,10 +338,8 @@ function DashboardBody({ data, monthParam, monthLabel, onViewHistory }) {
   }
 
   useEffect(() => {
-    if (!drill) { setDrillTxns(null); setDrillFailed(false); return }
+    if (!drill) return
     let cancelled = false
-    setDrillLoading(true)
-    setDrillFailed(false)
     const params = new URLSearchParams({ month: monthParam })
     if (drill.kind)     params.set('kind', drill.kind)
     if (drill.category) params.set('category', drill.category)
@@ -343,10 +348,14 @@ function DashboardBody({ data, monthParam, monthLabel, onViewHistory }) {
         if (!r.ok) throw new Error(`status ${r.status}`)
         return r.json()
       })
-      .then(d => { if (!cancelled) { setDrillTxns(d.transactions); setDrillLoading(false) } })
-      .catch(() => { if (!cancelled) { setDrillTxns(null); setDrillFailed(true); setDrillLoading(false) } })
+      .then(d => { if (!cancelled) setDrillResult({ drill, month: monthParam, txns: d.transactions, failed: false }) })
+      .catch(() => { if (!cancelled) setDrillResult({ drill, month: monthParam, txns: null, failed: true }) })
     return () => { cancelled = true }
   }, [drill, monthParam])
+  const drillCurrent = Boolean(drill) && drillResult?.drill === drill && drillResult.month === monthParam
+  const drillLoading = Boolean(drill) && !drillCurrent
+  const drillTxns    = drillCurrent ? drillResult.txns : null
+  const drillFailed  = drillCurrent && drillResult.failed
 
   const introInitial = reduceMotion ? false : { opacity: 0, y: 14 }
 
@@ -432,7 +441,7 @@ function DashboardBody({ data, monthParam, monthLabel, onViewHistory }) {
                           aria-label={`${c.category}: $${fmtAmt(c.amount)}, ${c.pct.toFixed(0)} percent of spending. Show ${c.category} transactions for this month`}
                           onClick={() => toggleDrill({ key, label: c.category, category: c.category })}
                         >
-                          <span className="dash-cat-dot" style={{ background: CATEGORY_COLORS[c.category] ?? '#6e6257' }} />
+                          <span className="dash-cat-dot" style={{ background: categoryColor(c.category) }} />
                           <span className="dash-cat-name">{c.category}</span>
                           <span className="dash-cat-amount">${fmtAmt(c.amount)}</span>
                           <span className="dash-cat-pct">{c.pct.toFixed(0)}%</span>
@@ -442,7 +451,7 @@ function DashboardBody({ data, monthParam, monthLabel, onViewHistory }) {
                               className="dash-cat-bar-fill"
                               style={{
                                 transform: barsReady ? `scaleX(${c.pct / 100})` : 'scaleX(0)',
-                                background: CATEGORY_COLORS[c.category] ?? 'rgba(26,29,38,0.18)',
+                                background: CATEGORY_COLORS[c.category] ?? 'rgba(var(--ink-rgb),0.18)',
                                 transitionDelay: `${i * 55}ms`,
                               }}
                             />

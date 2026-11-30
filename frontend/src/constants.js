@@ -1,9 +1,14 @@
 // Archive-ink category palette — deep, desaturated pigments that read as
 // filing-cabinet tabs rather than neon chart defaults. Every value is
 // WCAG-AA verified against the paper base, the card surface, and its own
-// 15% pill tint (see mutedPillStyle below); none of them sit near the
-// ink-navy interface accent, so category color can never be mistaken for
-// "this is the action."
+// 15% pill tint (see mutedPillStyle below).
+//
+// Accent separation is NOT complete: scripts/gen-palette.mjs flags three
+// pigments within ΔE 25 of the ink-navy interface accent (#1f3a5f) —
+// Housing (≈20.6), Transport (≈20.8) and Zelle (≈24.4). They stay
+// distinguishable from interface chrome because category color only ever
+// appears inside data (pills, chart marks) and every pill carries its label,
+// but treat these three with care next to accent-coloured UI.
 // Archive-ink category palette. Derived in LCh rather than hand-picked: hues
 // walked around the wheel (money-green, health-red and transport-blue kept on
 // convention), lightness solved per-pigment to the darkest value that clears
@@ -33,9 +38,14 @@ export const CATEGORY_COLORS = {
   Other:              '#775a52',
 }
 
+// A category's pigment, falling back to Other's for anything unrecognised —
+// the fallback used to be a hand-written hex that wasn't in the palette.
+export function categoryColor(cat) {
+  return CATEGORY_COLORS[cat] ?? CATEGORY_COLORS.Other
+}
+
 // Every category the app recognises, derived from the palette above so the two
-// can never disagree. CacheEditor and TransactionTable still carry their own
-// copies; new code should use this one.
+// can never disagree. Every category picker imports this list.
 export const CATEGORIES = Object.keys(CATEGORY_COLORS).sort()
 
 // Single source of truth for "this category, rendered as a pill" — every

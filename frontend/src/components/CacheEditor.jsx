@@ -1,9 +1,5 @@
 import { useState } from 'react'
-
-const CATEGORIES = [
-  'Credit Card Bill', 'Dining', 'Education', 'Entertainment', 'Groceries', 'Health', 'Housing',
-  'Income', 'Other', 'Shopping', 'Subscriptions', 'Transfers', 'Transport', 'Utilities', 'Zelle',
-]
+import { CATEGORIES } from '../constants'
 
 export default function CacheEditor({ entries, onDelete, onAdd }) {
   const [open, setOpen] = useState(false)
@@ -31,10 +27,11 @@ export default function CacheEditor({ entries, onDelete, onAdd }) {
             <input
               type="text"
               placeholder="Merchant name as it appears in your bank statement"
+              aria-label="Merchant name"
               value={desc}
               onChange={e => setDesc(e.target.value)}
             />
-            <select value={category} onChange={e => setCategory(e.target.value)}>
+            <select value={category} onChange={e => setCategory(e.target.value)} aria-label="Category for this rule">
               {CATEGORIES.map(c => <option key={c}>{c}</option>)}
             </select>
             <button type="submit" className="export-btn">Add rule</button>
@@ -64,7 +61,7 @@ export default function CacheEditor({ entries, onDelete, onAdd }) {
                       )}
                     </td>
                     <td>
-                      <button className="delete-btn" onClick={() => onDelete(e.key)}>
+                      <button className="delete-btn" onClick={() => onDelete(e.key)} aria-label={`Delete rule for ${e.key}`}>
                         ✕
                       </button>
                     </td>

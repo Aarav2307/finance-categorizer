@@ -1,11 +1,10 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef, lazy, Suspense } from 'react'
 import { motion } from 'framer-motion'
 import { AlertTriangle } from 'lucide-react'
 import { apiFetch, getUser, clearAuth } from './api'
 import AuthPage from './components/AuthPage'
 import UploadScreen from './components/UploadScreen'
 import TransactionTable from './components/TransactionTable'
-import SummaryPanel from './components/SummaryPanel'
 import CacheEditor from './components/CacheEditor'
 import HistoryView from './components/HistoryView'
 import RecurringCard from './components/RecurringCard'
@@ -14,14 +13,32 @@ import MerchantsView from './components/MerchantsView'
 import AccuracyView from './components/AccuracyView'
 import ReviewQueue from './components/ReviewQueue'
 import MigrationView from './components/MigrationView'
-import SpendingTrends from './components/SpendingTrends'
 import DashboardView from './components/DashboardView'
 import UploadNotice from './components/UploadNotice'
 import CategorizingSkeleton from './components/CategorizingSkeleton'
 
+// The two Recharts components are loaded on demand: Recharts is most of the
+// bundle, and only the results view draws charts.
+const SummaryPanel = lazy(() => import('./components/SummaryPanel'))
+const SpendingTrends = lazy(() => import('./components/SpendingTrends'))
+
+// Top-level views that can live in the URL hash, so back/forward and reload
+// work. 'results' needs a statement loaded in memory, so arriving at it cold
+// (a reload, or a history entry from before one) falls back to History.
+const HASH_VIEWS = new Set([
+  'dashboard', 'upload', 'history', 'accounts', 'merchants', 'accuracy', 'review', 'migration', 'results',
+])
+
+function viewFromHash(resultsLoaded = false) {
+  const v = window.location.hash.slice(1)
+  if (!HASH_VIEWS.has(v)) return 'dashboard'
+  if (v === 'results' && !resultsLoaded) return 'history'
+  return v
+}
+
 export default function App() {
   const [user, setUser] = useState(getUser())
-  const [view, setView] = useState('dashboard')
+  const [view, setView] = useState(() => viewFromHash())
   const [accountsBackView, setAccountsBackView] = useState('upload')
   const [transactions, setTransactions] = useState([])
   const [summary, setSummary] = useState([])
@@ -41,22 +58,60 @@ export default function App() {
   const [accounts, setAccounts] = useState([])
   const [orphanedUploads, setOrphanedUploads] = useState([])
   const [chartFilter, setChartFilter] = useState(null)
+  // The last upload attempt that didn't go through. UploadScreen remounts
+  // after the loading skeleton, so its file/label/account live here.
+  const [uploadDraft, setUploadDraft] = useState(null)
+  // A "Save anyway" re-upload runs in place on the blocked-upload panel
+  // (which shows "Saving…") instead of swapping to the skeleton.
+  const [forceSaving, setForceSaving] = useState(false)
+  const resultsLoadedRef = useRef(false)
+  const hashSyncedRef = useRef(false)
 
   const orphanedCount = orphanedUploads.reduce((s, u) => s + u.orphaned_count, 0)
 
+  // Runs on mount for a remembered session and again on every login, so the
+  // nav counts are never left from before the user signed in.
   useEffect(() => {
     if (user) {
       fetchAccounts()
       fetchOrphanedUploads()
       fetchReviewCount()
     }
+  }, [user])
+
+  // Mirror the view into the URL hash. The first sync replaces the entry (so
+  // a reload that fell back from #results doesn't add a history step).
+  useEffect(() => {
+    if (window.location.hash === `#${view}`) { hashSyncedRef.current = true; return }
+    if (hashSyncedRef.current) window.history.pushState(null, '', `#${view}`)
+    else window.history.replaceState(null, '', `#${view}`)
+    hashSyncedRef.current = true
+  }, [view])
+
+  // Back/forward: follow the hash. History's list is refetched because it may
+  // never have been loaded in this session.
+  useEffect(() => {
+    function onPop() {
+      const next = viewFromHash(resultsLoadedRef.current)
+      if (next === 'history') fetchHistory().catch(() => {})
+      setView(next)
+    }
+    window.addEventListener('popstate', onPop)
+    return () => window.removeEventListener('popstate', onPop)
   }, [])
+
+  // A reload straight onto #history (or a #results fallback) needs its list.
+  useEffect(() => {
+    if (user && view === 'history') fetchHistory().catch(() => {})
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps -- mount-only: one fetch for the view restored from the URL
 
   function handleLogout() {
     clearAuth()
     setUser(null)
     setView('dashboard')
     setOrphanedUploads([])
+    setUploadDraft(null)
+    setReviewCount(0)
   }
 
   async function fetchCache() {
@@ -82,7 +137,7 @@ export default function App() {
       const res = await apiFetch('/orphaned-uploads')
       const data = await res.json()
       setOrphanedUploads(data.uploads || [])
-    } catch (_) {}
+    } catch { /* the banner is optional; never block on it */ }
   }
 
   // Drives the count on the Review nav link. Unconfirmed guesses were only
@@ -93,7 +148,7 @@ export default function App() {
       const res = await apiFetch('/review-queue')
       const data = await res.json()
       setReviewCount(data.count || 0)
-    } catch (_) { /* a missing count must never block the dashboard */ }
+    } catch { /* a missing count must never block the dashboard */ }
   }
 
   async function saveAccount(name, type) {
@@ -141,6 +196,10 @@ export default function App() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ assignments }),
     })
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}))
+      throw new Error(typeof err.detail === 'string' ? err.detail : 'The server rejected the assignments.')
+    }
     const data = await res.json()
     setOrphanedUploads([])  // dismiss banner
     return data             // { assigned: N }
@@ -162,7 +221,9 @@ export default function App() {
   }
 
   async function handleUpload(file, label, accountName, accountType, force = false) {
-    setLoading(true)
+    setUploadDraft({ file, label, accountName, accountType })
+    if (force) setForceSaving(true)
+    else setLoading(true)
     setError(null)
     try {
       const body = new FormData()
@@ -186,6 +247,7 @@ export default function App() {
         throw new Error(err.detail)
       }
       setBlockedUpload(null)
+      setUploadDraft(null)
       const data = await res.json()
       setUploadId(data.upload_id)
       setUploadLabel(label)
@@ -207,13 +269,22 @@ export default function App() {
       )
       if (accountName) await saveAccount(accountName, accountType)
       await Promise.all([fetchCache(), fetchZelleAliases()])
+      fetchReviewCount()  // a new upload brings new unconfirmed guesses
       setResultsFrom('upload')
-      setView('results')
+      showResults()
     } catch (e) {
       setError(e.message)
+      // The error replaces the blocked panel; the draft keeps the file for a retry.
+      if (force) setBlockedUpload(null)
     } finally {
       setLoading(false)
+      setForceSaving(false)
     }
+  }
+
+  function showResults() {
+    resultsLoadedRef.current = true
+    setView('results')
   }
 
   function recomputeSummary(txns) {
@@ -264,6 +335,9 @@ export default function App() {
         throw new Error(err.detail)
       }
     }
+    // After the stored statement is patched, so the queue reflects it: a
+    // correction resolves that description's unconfirmed guesses.
+    fetchReviewCount()
   }
 
   async function handleDeleteCache(key) {
@@ -306,7 +380,7 @@ export default function App() {
     setUploadNotice(null)
     await Promise.all([fetchCache(), fetchZelleAliases()])
     setResultsFrom('history')
-    setView('results')
+    showResults()
   }
 
   async function handleViewCombined(uploadIds, yearLabel) {
@@ -339,7 +413,7 @@ export default function App() {
       setUploadNotice(null)
       await Promise.all([fetchCache(), fetchZelleAliases()])
       setResultsFrom('history')
-      setView('results')
+      showResults()
     } catch (e) {
       setError(e.message)
     } finally {
@@ -376,7 +450,8 @@ export default function App() {
 
   // ── Auth gate ─────────────────────────────────────────────────────────────
   if (!user) {
-    return <AuthPage onAuth={u => { setUser(u); setView('dashboard'); fetchAccounts(); fetchOrphanedUploads() }} />
+    // Accounts, orphaned uploads and the review count load from the [user] effect.
+    return <AuthPage onAuth={u => { setUser(u); setView('dashboard') }} />
   }
 
   if (loading) {
@@ -393,13 +468,13 @@ export default function App() {
   )
 
   const migrationBanner = orphanedCount > 0 && view !== 'migration' && (
-    <div className="migration-banner" onClick={() => setView('migration')}>
+    <button type="button" className="migration-banner" onClick={() => setView('migration')}>
       <AlertTriangle size={15} aria-hidden="true" className="migration-banner-icon" />
       <span>
         {orphanedCount} transaction{orphanedCount !== 1 ? 's' : ''} have no account assigned.
       </span>
       <span className="migration-banner-cta">Fix this →</span>
-    </div>
+    </button>
   )
 
   // ── Views ──────────────────────────────────────────────────────────────────
@@ -513,12 +588,13 @@ export default function App() {
           accounts={accounts}
           blockedUpload={blockedUpload}
           onForceUpload={() => {
+            // The panel stays up during the save so its "Saving…" state shows.
             const b = blockedUpload
-            setBlockedUpload(null)
             handleUpload(b.file, b.label, b.accountName, b.accountType, true)
           }}
           onDismissBlocked={() => setBlockedUpload(null)}
-          busy={loading}
+          busy={forceSaving}
+          draft={uploadDraft}
         />
       </>
     )
@@ -548,11 +624,13 @@ export default function App() {
           className="results-content"
         >
           {uploadId === null && (
-            <SpendingTrends
-              transactions={transactions}
-              onChartFilter={setChartFilter}
-              year={uploadLabel?.match(/\b(20\d{2})\b/)?.[1]}
-            />
+            <Suspense fallback={null}>
+              <SpendingTrends
+                transactions={transactions}
+                onChartFilter={setChartFilter}
+                year={uploadLabel?.match(/\b(20\d{2})\b/)?.[1]}
+              />
+            </Suspense>
           )}
           <TransactionTable
             transactions={transactions}
@@ -565,7 +643,9 @@ export default function App() {
             year={uploadLabel?.match(/\b(20\d{2})\b/)?.[1] ?? null}
             emptyStatement={emptyStatement}
           />
-          <SummaryPanel summary={summary} transactions={transactions} />
+          <Suspense fallback={null}>
+            <SummaryPanel summary={summary} transactions={transactions} />
+          </Suspense>
           {recurring.length > 0 && <RecurringCard patterns={recurring} />}
           <CacheEditor entries={cacheEntries} onDelete={handleDeleteCache} onAdd={handleAddCache} />
         </motion.div>

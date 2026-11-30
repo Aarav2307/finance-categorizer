@@ -11,6 +11,12 @@ const SORTS = [
   { key: 'name',   label: 'Name' },
 ]
 
+async function fetchMerchants(sortKey) {
+  const res = await apiFetch(`/merchants?sort=${sortKey}`)
+  if (!res.ok) throw new Error('Could not load merchants')
+  return res.json()
+}
+
 /**
  * Spending grouped by merchant, with charges that are unusual for that
  * merchant flagged inline.
@@ -26,16 +32,11 @@ export default function MerchantsView({ onBack, onUpload, onViewHistory, userBad
   const [busy, setBusy] = useState(null)
   const [error, setError] = useState(null)
 
-  const load = useCallback(async (sortKey) => {
-    try {
-      const res = await apiFetch(`/merchants?sort=${sortKey}`)
-      if (!res.ok) throw new Error('Could not load merchants')
-      setData(await res.json())
-      setError(null)
-    } catch (e) {
-      setError(e.message)
-    }
-  }, [])
+  // State is only set in the promise callbacks, after the response arrives.
+  const load = useCallback(sortKey => fetchMerchants(sortKey).then(
+    d => { setData(d); setError(null) },
+    e => setError(e.message),
+  ), [])
 
   useEffect(() => { load(sort) }, [sort, load])
 

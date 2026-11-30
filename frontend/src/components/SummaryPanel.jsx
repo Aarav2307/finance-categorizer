@@ -2,8 +2,8 @@ import { useState } from 'react'
 import {
   PieChart, Pie, Tooltip, ResponsiveContainer, Cell, Legend,
 } from 'recharts'
-import { CATEGORY_COLORS, mutedPillStyle } from '../constants'
-import { fmtAmt } from '../format'
+import { categoryColor, mutedPillStyle } from '../constants'
+import { fmtAmt, fmtMoney } from '../format'
 import { contribution, sumTotals, isAdjustedInTotals } from '../totals'
 
 function CustomTooltip({ active, payload }) {
@@ -67,7 +67,7 @@ export default function SummaryPanel({ summary, transactions = [] }) {
             <button
               key={cat}
               className={`filter-pill ${hidden.has(cat) ? 'hidden' : ''}`}
-              style={hidden.has(cat) ? {} : mutedPillStyle(CATEGORY_COLORS[cat] ?? '#6e6257')}
+              style={hidden.has(cat) ? {} : mutedPillStyle(categoryColor(cat))}
               onClick={() => toggle(cat)}
             >
               {cat}
@@ -91,7 +91,7 @@ export default function SummaryPanel({ summary, transactions = [] }) {
               stroke="transparent"
             >
               {chartData.map(entry => (
-                <Cell key={entry.category} fill={CATEGORY_COLORS[entry.category] ?? '#6e6257'} />
+                <Cell key={entry.category} fill={categoryColor(entry.category)} />
               ))}
             </Pie>
             <Tooltip content={<CustomTooltip />} />
@@ -140,7 +140,7 @@ export default function SummaryPanel({ summary, transactions = [] }) {
             <tr key={s.category}>
               <td>{s.category}</td>
               <td className={s.total < 0 ? 'negative' : 'positive'} style={{ textAlign: 'right' }}>
-                {s.total < 0 ? '−' : '+'}{fmtAmt(Math.abs(s.total))}
+                {fmtMoney(s.total, { signed: true })}
               </td>
             </tr>
           ))}
@@ -153,16 +153,16 @@ export default function SummaryPanel({ summary, transactions = [] }) {
           <span>Total spending</span>
           {/* No sign on zero — a month with no activity showed "−0.00". A
               month where friends paid back more than you spent reads as +. */}
-          <span className="negative">{spent > 0 ? '−' : spent < 0 ? '+' : ''}{fmtAmt(Math.abs(spent))}</span>
+          <span className="negative">{spent > 0 ? '−' : spent < 0 ? '+' : ''}${fmtAmt(Math.abs(spent))}</span>
         </div>
         <div>
           <span>Income</span>
-          <span className="positive">+{fmtAmt(income)}</span>
+          <span className="positive">+${fmtAmt(income)}</span>
         </div>
         <div className="net">
           <span>Net</span>
           <span className={net >= 0 ? 'positive' : 'negative'}>
-            {net >= 0 ? '+' : '−'}{fmtAmt(Math.abs(net))}
+            {fmtMoney(net, { signed: true })}
           </span>
         </div>
       </div>

@@ -1,3 +1,4 @@
+import { fmtMoney } from '../format'
 import { RefreshCw, Receipt, BarChart3, Repeat, CreditCard } from 'lucide-react'
 
 const TYPE_ICON = {
@@ -44,7 +45,7 @@ function RecurringRow({ p }) {
 
       <div className="recurring-right">
         <span className={`recurring-amount ${p.typical_amount < 0 ? 'negative' : 'positive'}`}>
-          {p.typical_amount.toFixed(2)}
+          {fmtMoney(p.typical_amount)}
         </span>
         {p.next_expected && (
           <span className="recurring-next">next ~{formatDate(p.next_expected)}</span>
@@ -71,7 +72,7 @@ export default function RecurringCard({ patterns }) {
         <h2>Recurring Charges</h2>
         {fixedMonthly > 0 && (
           <span className="recurring-fixed-total">
-            Fixed monthly: <strong className="negative">−${fixedMonthly.toFixed(2)}</strong>
+            Fixed monthly: <strong className="negative">{fmtMoney(-fixedMonthly)}</strong>
           </span>
         )}
       </div>

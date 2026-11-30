@@ -3,6 +3,15 @@ import { motion } from 'framer-motion'
 import { apiFetch } from '../api'
 import { fmtAmt } from '../format'
 
+async function fetchSettle() {
+  const [sRes, rRes] = await Promise.all([
+    apiFetch('/settle/summary'),
+    apiFetch('/settle/review'),
+  ])
+  if (!sRes.ok || !rRes.ok) throw new Error('Could not load settle-up data')
+  return Promise.all([sRes.json(), rRes.json()])
+}
+
 /**
  * Settle Up — peer transfers, honestly accounted.
  *
@@ -17,20 +26,12 @@ export default function SettleUpCard({ reduceMotion, introInitial }) {
   const [busy, setBusy]       = useState(null)
   const [error, setError]     = useState('')
 
-  async function load() {
-    try {
-      const [sRes, rRes] = await Promise.all([
-        apiFetch('/settle/summary'),
-        apiFetch('/settle/review'),
-      ])
-      if (!sRes.ok || !rRes.ok) throw new Error('Could not load settle-up data')
-      const [s, r] = await Promise.all([sRes.json(), rRes.json()])
-      setSummary(s)
-      setPending(r.pending || [])
-      setError('')
-    } catch (e) {
-      setError(e.message || 'Could not load settle-up data')
-    }
+  // State is only set in the promise callbacks, after the responses arrive.
+  function load() {
+    return fetchSettle().then(
+      ([s, r]) => { setSummary(s); setPending(r.pending || []); setError('') },
+      e => setError(e.message || 'Could not load settle-up data'),
+    )
   }
 
   useEffect(() => { load() }, [])

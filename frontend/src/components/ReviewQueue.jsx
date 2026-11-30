@@ -5,6 +5,12 @@ import { apiFetch } from '../api'
 import { fmtAmt } from '../format'
 import { CATEGORIES } from '../constants'
 
+async function fetchQueue() {
+  const res = await apiFetch('/review-queue')
+  if (!res.ok) throw new Error('Could not load the review queue')
+  return res.json()
+}
+
 /**
  * Categorizations the model produced that nobody has confirmed.
  *
@@ -19,18 +25,11 @@ export default function ReviewQueue({ onBack, onUpload, onViewHistory, userBadge
   const [error, setError] = useState(null)
   const [edits, setEdits] = useState({})
 
-  const load = useCallback(async () => {
-    try {
-      const res = await apiFetch('/review-queue')
-      if (!res.ok) throw new Error('Could not load the review queue')
-      const d = await res.json()
-      setData(d)
-      setError(null)
-      onResolved?.(d.count)
-    } catch (e) {
-      setError(e.message)
-    }
-  }, [onResolved])
+  // State is only set in the promise callbacks, after the response arrives.
+  const load = useCallback(() => fetchQueue().then(
+    d => { setData(d); setError(null); onResolved?.(d.count) },
+    e => setError(e.message),
+  ), [onResolved])
 
   useEffect(() => { load() }, [load])
 

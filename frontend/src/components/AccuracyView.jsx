@@ -11,6 +11,12 @@ const SOURCE_LABEL = {
   auto:      'Card-payment detection',
 }
 
+async function fetchReport() {
+  const res = await apiFetch('/accuracy')
+  if (!res.ok) throw new Error('Could not load the report')
+  return res.json()
+}
+
 /**
  * How the categorizer is doing, and the rules that would fix its mistakes.
  *
@@ -22,16 +28,12 @@ export default function AccuracyView({ onBack, onUpload, onViewHistory, userBadg
   const [busy, setBusy] = useState(null)
   const [error, setError] = useState(null)
 
-  const load = useCallback(async () => {
-    try {
-      const res = await apiFetch('/accuracy')
-      if (!res.ok) throw new Error('Could not load the report')
-      setData(await res.json())
-      setError(null)
-    } catch (e) {
-      setError(e.message)
-    }
-  }, [])
+  // The fetch itself sets no state, so the mount effect below only touches
+  // state from the promise callbacks — after the response, never synchronously.
+  const load = useCallback(() => fetchReport().then(
+    d => { setData(d); setError(null) },
+    e => setError(e.message),
+  ), [])
 
   useEffect(() => { load() }, [load])
 

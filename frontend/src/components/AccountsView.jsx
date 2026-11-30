@@ -200,6 +200,7 @@ export default function AccountsView({ accounts, onAdd, onDelete, onBack, onUpda
               className="label-input"
               type="text"
               placeholder="Account name (e.g. Chase Checking)"
+              aria-label="Account name"
               value={newName}
               onChange={e => { setNewName(e.target.value); setAddError('') }}
               autoFocus

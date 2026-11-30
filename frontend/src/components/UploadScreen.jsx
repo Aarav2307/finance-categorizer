@@ -8,14 +8,21 @@ function defaultLabel() {
 }
 
 export default function UploadScreen({ onUpload, onViewHistory, onViewAccounts, onViewDashboard, error, userBadge, accounts = [],
-                                       blockedUpload = null, onForceUpload, onDismissBlocked, busy = false }) {
+                                       blockedUpload = null, onForceUpload, onDismissBlocked, busy = false, draft = null }) {
+  // `draft` is the last attempt that didn't go through (App keeps it across
+  // the remount the loading skeleton causes), so a failed or blocked upload
+  // comes back with its file, label and account still chosen.
+  const draftIsKnownAccount = Boolean(draft?.accountName) && accounts.some(a => a.name === draft.accountName)
   const inputRef = useRef(null)
   const [dragging, setDragging] = useState(false)
-  const [pending, setPending] = useState(null)
-  const [label, setLabel] = useState(defaultLabel())
-  const [selectedAccount, setSelectedAccount] = useState('')  // '' = none, 'NEW' = adding new
-  const [newAccountName, setNewAccountName] = useState('')
-  const [newAccountType, setNewAccountType] = useState('bank')
+  const [pending, setPending] = useState(() => draft?.file ?? null)
+  const [label, setLabel] = useState(() => draft?.label ?? defaultLabel())
+  const [selectedAccount, setSelectedAccount] = useState(() =>  // '' = none, 'NEW' = adding new
+    !draft?.accountName ? '' : draftIsKnownAccount ? draft.accountName : 'NEW')
+  const [newAccountName, setNewAccountName] = useState(() =>
+    draft?.accountName && !draftIsKnownAccount ? draft.accountName : '')
+  const [newAccountType, setNewAccountType] = useState(() =>
+    draft?.accountName && !draftIsKnownAccount && draft.accountType ? draft.accountType : 'bank')
   const [submitting, setSubmitting] = useState(false)
   const [fileError, setFileError] = useState(null)
 
@@ -47,7 +54,10 @@ export default function UploadScreen({ onUpload, onViewHistory, onViewAccounts, 
     e.preventDefault()
     if (!pending || submitting) return
     setSubmitting(true)
-    onUpload(pending, label, getAccountName(), getAccountType())
+    // Reset once the attempt settles, success or not, so a failure never
+    // leaves the button stuck on "Categorizing…".
+    Promise.resolve(onUpload(pending, label, getAccountName(), getAccountType()))
+      .finally(() => setSubmitting(false))
   }
 
   function openFilePicker() {
@@ -130,12 +140,14 @@ export default function UploadScreen({ onUpload, onViewHistory, onViewAccounts, 
                 value={label}
                 onChange={e => setLabel(e.target.value)}
                 placeholder="Label (e.g. UWCU Jan 2026)"
+                aria-label="Statement label"
               />
             </div>
 
             <div className="account-row">
               <select
                 className="account-select"
+                aria-label="Account this statement belongs to"
                 value={selectedAccount}
                 onChange={e => setSelectedAccount(e.target.value)}
               >
@@ -153,6 +165,7 @@ export default function UploadScreen({ onUpload, onViewHistory, onViewAccounts, 
                   type="text"
                   className="label-input"
                   placeholder="Account name (e.g. Chase Checking)"
+                  aria-label="New account name"
                   value={newAccountName}
                   onChange={e => setNewAccountName(e.target.value)}
                   autoFocus
@@ -171,7 +184,7 @@ export default function UploadScreen({ onUpload, onViewHistory, onViewAccounts, 
             )}
 
             <div className="upload-meta-row">
-              <button type="submit" className="submit-btn" disabled={!canSubmit || submitting}>
+              <button type="submit" className="submit-btn" disabled={!canSubmit || submitting || busy}>
                 {submitting ? 'Categorizing…' : 'Categorize →'}
               </button>
             </div>

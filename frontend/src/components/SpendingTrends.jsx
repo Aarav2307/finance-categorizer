@@ -4,8 +4,9 @@ import {
   BarChart, Bar, ComposedChart, Line,
   XAxis, YAxis, Tooltip, ResponsiveContainer, Legend,
 } from 'recharts'
-import { CATEGORY_COLORS } from '../constants'
+import { CATEGORY_COLORS, categoryColor } from '../constants'
 import { contribution } from '../totals'
+import { fmtMoney } from '../format'
 
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
@@ -27,7 +28,7 @@ function extractYear(dateStr) {
   return null
 }
 
-function fmt(v) { return `$${Math.abs(v).toFixed(2)}` }
+function fmt(v) { return fmtMoney(Math.abs(v)) }
 
 // ── Tooltips ──────────────────────────────────────────────────────────────────
 
@@ -70,7 +71,7 @@ function Chart2Tooltip({ active, payload, label }) {
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: '1.5rem' }}>
         <span style={{ color: 'var(--text-muted)' }}>Net</span>
         <span style={{ color: net >= 0 ? 'var(--green)' : 'var(--red)', fontWeight: 700 }}>
-          {net >= 0 ? '+' : ''}{net.toFixed(2)}
+          {fmtMoney(net, { signed: true })}
         </span>
       </div>
     </div>
@@ -151,7 +152,7 @@ export default function SpendingTrends({ transactions, onChartFilter, year }) {
         <div className="trends-header">
           <h2>Monthly Spending by Category</h2>
           {showAccountFilter && (
-            <select className="month-select" value={acctFilter} onChange={e => setAcctFilter(e.target.value)}>
+            <select className="month-select" value={acctFilter} onChange={e => setAcctFilter(e.target.value)} aria-label="Filter chart by account">
               <option value="">All Accounts</option>
               {accounts.map(a => <option key={a} value={a}>{a}</option>)}
             </select>
@@ -161,7 +162,7 @@ export default function SpendingTrends({ transactions, onChartFilter, year }) {
         <ResponsiveContainer width="100%" height={320}>
           <BarChart data={chart1Data} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
             <XAxis dataKey="month" {...axisProps} />
-            <YAxis tickFormatter={v => `$${v}`} {...axisProps} width={60} />
+            <YAxis tickFormatter={v => fmtMoney(v, { decimals: 0 })} {...axisProps} width={60} />
             <Tooltip
               content={<Chart1Tooltip />}
               cursor={{ fill: 'rgba(26,29,38,0.04)', radius: 4 }}
@@ -177,7 +178,7 @@ export default function SpendingTrends({ transactions, onChartFilter, year }) {
                 key={cat}
                 dataKey={cat}
                 stackId="a"
-                fill={CATEGORY_COLORS[cat] ?? '#6e6257'}
+                fill={categoryColor(cat)}
                 radius={i === spendingCats.length - 1 ? [3, 3, 0, 0] : [0, 0, 0, 0]}
                 animationBegin={i * 60}
                 animationDuration={550}
@@ -206,7 +207,7 @@ export default function SpendingTrends({ transactions, onChartFilter, year }) {
         <ResponsiveContainer width="100%" height={260}>
           <ComposedChart data={chart2Data} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
             <XAxis dataKey="month" {...axisProps} />
-            <YAxis tickFormatter={v => `$${v}`} {...axisProps} width={60} />
+            <YAxis tickFormatter={v => fmtMoney(v, { decimals: 0 })} {...axisProps} width={60} />
             <Tooltip
               content={<Chart2Tooltip />}
               cursor={{ fill: 'rgba(26,29,38,0.04)', radius: 4 }}

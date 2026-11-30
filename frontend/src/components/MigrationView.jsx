@@ -5,6 +5,7 @@ export default function MigrationView({ orphanedUploads, accounts, onSave, onBac
   const [selections, setSelections] = useState({})
   const [saving, setSaving] = useState(false)
   const [confirmation, setConfirmation] = useState(null)
+  const [saveError, setSaveError] = useState('')
 
   const totalOrphaned = orphanedUploads.reduce((s, u) => s + u.orphaned_count, 0)
   const assignedCount = Object.values(selections).filter(Boolean).length
@@ -20,6 +21,7 @@ export default function MigrationView({ orphanedUploads, accounts, onSave, onBac
 
   async function handleSave() {
     setSaving(true)
+    setSaveError('')
     const assignments = orphanedUploads
       .filter(u => selections[u.id])
       .map(u => {
@@ -30,9 +32,14 @@ export default function MigrationView({ orphanedUploads, accounts, onSave, onBac
           account_type: acct?.type || '',
         }
       })
-    const result = await onSave(assignments)
-    setConfirmation(result.assigned)
-    setSaving(false)
+    try {
+      const result = await onSave(assignments)
+      setConfirmation(result.assigned)
+    } catch (e) {
+      setSaveError(e.message || 'Could not save these assignments.')
+    } finally {
+      setSaving(false)
+    }
   }
 
   if (confirmation !== null) {
@@ -78,6 +85,7 @@ export default function MigrationView({ orphanedUploads, accounts, onSave, onBac
               </div>
               <select
                 className="account-select migration-select"
+                aria-label={`Account for ${u.label}`}
                 value={selections[u.id] || ''}
                 onChange={e => select(u.id, e.target.value)}
               >
@@ -101,6 +109,11 @@ export default function MigrationView({ orphanedUploads, accounts, onSave, onBac
           >
             {saving ? 'Saving…' : `Save ${assignedCount} assignment${assignedCount !== 1 ? 's' : ''}`}
           </button>
+          {saveError && (
+            <p className="upload-error-text" role="alert">
+              <strong>Could not save.</strong> {saveError} Your selections are kept; try again.
+            </p>
+          )}
           {unassignedCount > 0 && assignedCount > 0 && (
             <p className="migration-skip-note">
               {unassignedCount} upload{unassignedCount !== 1 ? 's' : ''} without a selection will be skipped.

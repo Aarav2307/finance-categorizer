@@ -1,7 +1,7 @@
 import { ScanText, Copy } from 'lucide-react'
-import { fmtAmt } from '../format'
+import { fmtMoney } from '../format'
 
-const money = n => `${n < 0 ? '−' : ''}$${fmtAmt(Math.abs(n))}`
+const money = n => fmtMoney(n)
 
 /**
  * Surfaces two things about a just-completed upload that used to be silent:
@@ -45,7 +45,7 @@ export default function UploadNotice({ notice }) {
               {balanceWarnings.map((w, i) => (
                 <li key={i}>
                   <strong>{w.description}</strong> — read as {money(w.amount)}, expected balance
-                  ${w.expected_balance.toFixed(2)} but the statement shows ${w.printed_balance.toFixed(2)}
+                  {money(w.expected_balance)} but the statement shows {money(w.printed_balance)}
                 </li>
               ))}
             </ul>

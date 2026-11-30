@@ -199,6 +199,7 @@ export default function HistoryView({ uploads, onView, onDelete, onViewDashboard
                               <span className="label-edit-wrap">
                                 <input
                                   className="label-input"
+                                  aria-label={`New label for ${u.label}`}
                                   value={editValue}
                                   maxLength={50}
                                   autoFocus
