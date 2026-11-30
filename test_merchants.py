@@ -171,13 +171,20 @@ def _dated(desc, dated_amounts, category="Dining"):
     return [{"description": desc, "amount": -a, "date": d, "category": category} for d, a in dated_amounts]
 
 
-def test_twelve_months_of_spending_end_at_this_month():
+def test_the_months_run_from_the_first_transaction_to_this_month():
+    """Every month you have, so the bars match Visits and Total beside them."""
     from datetime import date
-    txns = _dated("CAFE", [("11/02/2026", 10.0), ("11/20/2026", 5.0), ("12/05/2025", 7.0), ("11/30/2025", 99.0)])
+    txns = _dated("CAFE", [("11/02/2026", 10.0), ("11/20/2026", 5.0), ("12/05/2025", 7.0), ("09/30/2025", 99.0)])
     r = merchants.summarize(txns, today=date(2026, 11, 30))
-    assert r["months"][0] == "2025-12" and r["months"][-1] == "2026-11"
+    assert r["months"][0] == "2025-09" and r["months"][-1] == "2026-11" and len(r["months"]) == 15
     m = _merchant(r, "CAFE")
-    assert m["series"][0] == 7.0 and m["series"][-1] == 15.0 and sum(m["series"]) == 22.0   # Nov 2025 is outside
+    assert m["series"][0] == 99.0 and m["series"][-1] == 15.0 and sum(m["series"]) == m["total"]
+
+
+def test_the_months_are_capped_at_two_years():
+    from datetime import date
+    r = merchants.summarize(_dated("CAFE", [("01/05/2023", 5.0), ("11/05/2026", 5.0)]), today=date(2026, 11, 30))
+    assert len(r["months"]) == merchants.MAX_MONTHS and r["months"][-1] == "2026-11"
 
 
 def test_rising_stopped_and_new():

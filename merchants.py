@@ -148,16 +148,28 @@ RISING_FACTOR = 1.6        # 60% more per month…
 RISING_MIN = 15.00         # …and at least $15 a month more
 
 
-def _months_ending(today: date, n: int = 12) -> list[str]:
+# Every month from your first transaction to this one, so the strip matches
+# the totals beside it; a rolling 12 hid the oldest months while Visits and
+# Total still counted them. Capped so the strip stays readable.
+MAX_MONTHS = 24
+
+
+def _months_between(first: Optional[str], today: date) -> list[str]:
+    """'YYYY-MM' from `first` (an ISO date) to today's month, at most MAX_MONTHS."""
     out, y, m = [], today.year, today.month
-    for _ in range(n):
+    start = first[:7] if first else f"{y}-{m:02d}"
+    while len(out) < MAX_MONTHS:
         out.append(f"{y}-{m:02d}")
+        if f"{y}-{m:02d}" <= start:
+            break
         y, m = (y - 1, 12) if m == 1 else (y, m - 1)
     return out[::-1]
 
 
 def _trend(series: list[float], count: int) -> str:
-    """'rising' | 'stopped' | 'new' | '' from 12 monthly totals, oldest first."""
+    """'rising' | 'stopped' | 'new' | '' from monthly totals, oldest first:
+    the last 3 months against the 9 before them."""
+    series = ([0.0] * 12 + list(series))[-12:]
     before, recent = series[:9], series[9:]
     before_avg, recent_avg = sum(before) / 9, sum(recent) / 3
     if count >= 3 and sum(before) > 0 and sum(recent) == 0:
@@ -181,10 +193,12 @@ def summarize(
     where anomaly_count counts only anomalies the user has not dismissed.
     """
     dismissed = set(dismissals or ())
-    months = _months_ending(today or date.today())
+    spend = _spend_rows(transactions)
+    first = min((date_sort_key(t.get('date')) for t in spend if date_sort_key(t.get('date'))), default=None)
+    months = _months_between(first, today or date.today())
 
     groups: dict[str, list[dict]] = defaultdict(list)
-    for t in _spend_rows(transactions):
+    for t in spend:
         key = merchant_key(t.get('description', ''))
         if key:
             groups[key].append(t)

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { Fragment, useEffect, useMemo, useState } from 'react'
 import { AlertTriangle } from 'lucide-react'
 import { apiFetch } from '../api'
 import { CATEGORIES, categoryColor } from '../constants'
@@ -29,8 +29,9 @@ const money = n => `$${fmtAmt(Math.abs(n), 0)}`
 const cents = n => `$${fmtAmt(Math.abs(n))}`
 const iso = d => (d && d.length === 10 && d[2] === '/' ? `${d.slice(6)}-${d.slice(0, 2)}-${d.slice(3, 5)}` : d || '')
 // How much more per month the last 3 months were than the 9 before.
-const change = m => m.series.slice(9).reduce((a, b) => a + b, 0) / 3 - m.series.slice(0, 9).reduce((a, b) => a + b, 0) / 9
+const change = m => m.series.slice(-3).reduce((a, b) => a + b, 0) / 3 - m.series.slice(-12, -3).reduce((a, b) => a + b, 0) / 9
 const monthLabel = ym => MON[+ym.slice(5) - 1]
+const monthYear = ym => `${MON[+ym.slice(5) - 1]} ${ym.slice(0, 4)}`
 
 // Same two-band red as the calendar.
 function heat(r) {
@@ -102,7 +103,7 @@ export default function MerchantsView() {
     <div className="mc-page">
       <h1 className="st-title">Merchants</h1>
       <p className="st-lede">
-        <b>{all.length} places.</b> {money(yearSpend)} of everyday spending in the last 12 months.
+        <b>{all.length} places.</b> {money(yearSpend)} of everyday spending since {monthYear(data.months[0])}.
         Tuition, rent and insurance are listed separately below.
       </p>
 
@@ -137,7 +138,13 @@ export default function MerchantsView() {
             <tr>
               <th scope="col">Merchant</th><th scope="col">Category</th><th scope="col" className="num">Visits</th>
               <th scope="col" className="num">Total</th><th scope="col" className="num">Typical</th>
-              <th scope="col">{monthLabel(data.months[0])} → {monthLabel(data.months[11])}</th><th scope="col"><span className="sr-only">Trend</span></th>
+              <th scope="col" className="mc-strip-th">
+                <span className="mc-strip-ends">
+                  <span>{monthYear(data.months[0])}</span>
+                  <span className="sr-only"> to </span>
+                  <span>{monthYear(data.months[data.months.length - 1])}</span>
+                </span>
+              </th><th scope="col"><span className="sr-only">Trend</span></th>
             </tr>
           </thead>
           <tbody>
@@ -174,13 +181,18 @@ export default function MerchantsView() {
   )
 }
 
+// One square per month, all the same size: the colour carries the amount, so
+// the rows keep an even rhythm (bars of every height read as noise). A
+// slightly wider gap marks where a new year starts.
 function Strip({ series, months }) {
   const max = Math.max(...series, 1)
   return (
     <span className="mc-strip" aria-hidden="true">
       {series.map((v, i) => (
-        <i key={i} title={`${monthLabel(months[i])}: ${cents(v)}`}
-          style={{ height: v ? Math.max(5, 26 * v / max) : 3, background: heat(v / max) }} />
+        <Fragment key={i}>
+          {i > 0 && months[i].endsWith('-01') && <b className="mc-yr" />}
+          <i title={`${monthYear(months[i])}: ${v ? cents(v) : 'nothing'}`} style={{ background: heat(v / max) }} />
+        </Fragment>
       ))}
     </span>
   )
@@ -225,7 +237,7 @@ function MerchantDetail({ m, months, act }) {
           {m.categories.join(', ')} · {m.count} visit{m.count === 1 ? '' : 's'} since {m.first_seen}
           {m.accounts.length > 0 && <> · on {m.accounts.join(' and ')}</>}
         </p>
-        <div className="mc-bars">
+        <div className="mc-bars" style={{ gridTemplateColumns: `repeat(${m.series.length}, 1fr)` }}>
           {m.series.map((v, i) => (
             <div key={i}>
               <span>{v ? money(v) : ''}</span>

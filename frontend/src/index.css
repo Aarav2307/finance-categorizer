@@ -2429,8 +2429,6 @@ button.ru-step:hover { border-color: var(--text-primary); }
 .mc-flag { color: var(--yellow); margin-left: 0.4rem; vertical-align: -2px; }
 .mc-cats { font-size: 0.84rem; color: var(--text-secondary); white-space: nowrap; }
 .mc-cats i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 0.45rem; }
-.mc-strip { display: inline-grid; grid-template-columns: repeat(12, 12px); gap: 3px; align-items: end; height: 26px; vertical-align: middle; }
-.mc-strip i { display: block; border-radius: 2px; }
 .mc-tag { font-size: 0.72rem; font-weight: 600; padding: 0.12rem 0.5rem; border-radius: var(--radius-pill); white-space: nowrap; }
 .mc-tag.rising { color: var(--spend); background: rgba(var(--spend-rgb), 0.08); }
 .mc-tag.stopped { color: var(--text-secondary); background: rgba(var(--ink-rgb), 0.06); }
@@ -2458,8 +2456,39 @@ button.ru-step:hover { border-color: var(--text-primary); }
 @media (max-width: 640px) {
   .mc-page { padding: 1.25rem 1rem 4rem; }
   .mc-table th:nth-child(2), .mc-table td:nth-child(2), .mc-table th:nth-child(5), .mc-table td:nth-child(5) { display: none; }
-  .mc-strip { grid-template-columns: repeat(12, 6px); gap: 2px; }
   .mc-seg button { padding: 0.45rem 0.55rem; }
 }
-.mc-table th:nth-child(6), .mc-table td:nth-child(6) { padding-left: 1.5rem; }
+.mc-table th:nth-child(6), .mc-table td:nth-child(6) { padding-left: 1.5rem; width: 34%; }
 .mc-table td:nth-child(7) { text-align: right; }
+.mc-table thead th { vertical-align: bottom; }
+@media (max-width: 640px) {
+    }
+
+/* Merchants: one square per month */
+/* Flex, not grid: every month's square gets the same share, and the year
+   gap is its own sliver rather than taken out of January's square. */
+.mc-strip { display: flex; gap: 3px; width: 100%; max-width: 360px; height: 16px; vertical-align: middle; }
+.mc-strip i { flex: 1 1 0; min-width: 0; border-radius: 3px; }
+.mc-strip .mc-yr { flex: 0 0 2px; }
+.mc-strip-ends { display: flex; justify-content: space-between; max-width: 360px; font-weight: 500; }
+@media (max-width: 640px) {
+  .mc-strip, .mc-strip-ends { max-width: 150px; }
+  .mc-strip { gap: 2px; height: 14px; }
+  .mc-strip .mc-yr { flex-basis: 1px; }
+  .mc-strip-ends { font-size: 0.62rem; }
+}
+@media (max-width: 640px) {
+  /* The calendar's phone rule hides the 3rd and 4th columns of every
+     .cal-table; here those are Visits and Total. Bring Total back, and let
+     the table fit the screen rather than its usual 640px minimum. */
+  .mc-table { min-width: 0; }
+  .mc-table th:nth-child(4), .mc-table td:nth-child(4) { display: table-cell; }
+  .mc-table th:nth-child(1), .mc-table td:nth-child(1) { width: auto; }
+  .mc-table th:nth-child(6), .mc-table td:nth-child(6) { width: auto; padding-left: 0.75rem; }
+  .mc-tag { font-size: 0.66rem; padding: 0.08rem 0.35rem; }
+}
+@media (max-width: 640px) {
+  /* 15 months in the width left on a phone are 3px slivers: drop the strip
+     here; a merchant's own chart still shows every month when opened. */
+  .mc-table th:nth-child(6), .mc-table td:nth-child(6) { display: none; }
+}
