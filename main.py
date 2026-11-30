@@ -1947,6 +1947,11 @@ def _history_fingerprint() -> str:
     whenever detection logic or the pattern shape changes.
     """
     files = sorted(HISTORY_DIR.glob("*.json"))
+    # Saved answers and rules too: detection skips some categories, so a
+    # correction can add or remove a pattern. A correction in the "All YYYY"
+    # view writes only cache.json, not a statement, and without these the
+    # dashboard kept the old recurring list for up to RECURRING_CACHE_TTL.
+    files += [f for f in (CACHE_PATH, USER_RULES_PATH) if f.exists()]
     parts = [(f.name, f.stat().st_mtime_ns, f.stat().st_size) for f in files]
     payload = {"algo": RECURRING_ALGO_VERSION, "files": parts}
     return hashlib.md5(json.dumps(payload).encode()).hexdigest()
