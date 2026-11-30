@@ -82,6 +82,7 @@ const surfaces = [
   ['transactions', async p => { await p.click('button.app-nav-link:has-text("Statements")'); await p.waitForSelector('.st-grid'); await p.waitForTimeout(600); await p.locator('.st-list tr:has-text("Amex") button:has-text("Open")').first().click(); await p.waitForSelector('.results-page'); await p.waitForTimeout(1200) }],
   ['charts',       async p => { await p.click('button.app-nav-link:has-text("Statements")'); await p.waitForSelector('.st-grid'); await p.waitForTimeout(400); await p.locator('button:has-text("Open all of 2026")').first().click(); await p.waitForSelector('.results-page'); await p.waitForTimeout(1800) }],
   ['accounts',     async p => { await p.click('button.app-nav-link:has-text("Accounts")'); await p.waitForTimeout(800) }],
+  ['rules',        async p => { await p.click('button.app-nav-link:has-text("Rules")'); await p.waitForSelector('.ru-steps'); await p.locator('.ru-matches').first().click(); await p.waitForTimeout(600) }],
 ]
 
 let total = 0

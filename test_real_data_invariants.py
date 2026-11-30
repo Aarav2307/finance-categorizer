@@ -316,10 +316,17 @@ def test_history_totals_are_stable():
     # $42.78 of Venmo payments the VENMO → Transfers rule used to drop, and
     # $90 of wire fees the WIRE TRANSFER rule used to file as Transfers.
     # June is now the native PDF, adding the $0.02 dividend OCR had lost.
-    assert len(txns) == 1245, f"transaction count moved to {len(txns)}"
-    assert summary["true_spending"] == 89348.23, \
+    #
+    # Re-pinned 2026-11-30 after adding Chase Aug–Nov 2026 (35 rows): Aug is a
+    # proven empty month, and Sep, Oct and Nov each add up to their own
+    # beginning-to-ending balance change. The 1,245 earlier rows still total
+    # exactly 89,348.23 / 44,501.02; the new rows move spending by −22.03
+    # (Zelle paybacks exceeding what was sent) and income by +36.50 (two
+    # Income rows), and are otherwise transfers between own accounts.
+    assert len(txns) == 1280, f"transaction count moved to {len(txns)}"
+    assert summary["true_spending"] == 89326.20, \
         f"spending moved to {summary['true_spending']}"
-    assert summary["true_income"] == 44501.02, \
+    assert summary["true_income"] == 44537.52, \
         f"income moved to {summary['true_income']}"
 
 

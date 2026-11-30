@@ -20,7 +20,7 @@ from categorize import (
     normalize, match_rules, match_user_rules, categorize as run_llm,
     load_cache, save_cache, get_category_from_cache,
     provisional_entry, is_provisional,
-    ALLOWED, CACHE_PATH, LOCAL_MAX_CONFIDENCE,
+    ALLOWED, CACHE_PATH, LOCAL_MAX_CONFIDENCE, RULES,
 )
 from clean import clean_description, merchant_key
 import dedup
@@ -2019,6 +2019,137 @@ def remove_user_rule(pattern: str = Query(...), _: str = Depends(require_auth)):
         raise HTTPException(404, "No such rule")
     save_user_rules(remaining)
     return {"ok": True, "rules": remaining}
+
+
+def _sample(rows: list[dict], n: int = 5) -> list[dict]:
+    rows = sorted(rows, key=lambda t: _txn_sort_date(t), reverse=True)[:n]
+    return [{"date": t.get("date"), "name": t.get("display_name") or t.get("description"),
+             "amount": t.get("amount"), "category": t.get("category")} for t in rows]
+
+
+def _txn_sort_date(t: dict) -> str:
+    d = str(t.get("date") or "")
+    return f"{d[6:10]}-{d[:2]}-{d[3:5]}" if len(d) == 10 and d[2] == "/" else d
+
+
+def _rule_matches(pattern: str, category: str, rows: list[dict], cache: dict) -> dict:
+    """What a rule catches. A merchant with a saved answer keeps it (saved
+    answers are checked first), so those matches are counted as overridden."""
+    rule = [{"pattern": pattern, "category": category}]
+    matched = [t for t in rows if not t.get("auto_transfer") and match_user_rules(t.get("description", ""), rule)]
+    def saved(t):
+        k = merchant_key(t.get("description", ""))
+        return bool(k) and k in cache and not is_provisional(cache[k])
+    effective = [t for t in matched if not saved(t)]
+    return {
+        "matches": len(matched),
+        "overridden": len(matched) - len(effective),
+        "would_change": sum(1 for t in effective if t.get("category") != category),
+        "sample": _sample(effective or matched),
+    }
+
+
+@app.get("/rules/overview")
+def rules_overview(_: str = Depends(require_auth)):
+    """
+    Everything the Rules page shows: how each transaction gets its category
+    (the first step that decides it, in the order the app applies them),
+    your rules and what they catch, suggestions, and saved answers.
+    """
+    rows = _load_all_transactions()
+    cache = load_cache(CACHE_PATH)
+    rules = load_user_rules()
+
+    steps = {"saved": 0, "rules": 0, "builtin": 0, "ai": 0}
+    per_key: dict[str, list[dict]] = {}
+    for t in rows:
+        desc = t.get("description", "")
+        k = merchant_key(desc)
+        if k:
+            per_key.setdefault(k, []).append(t)
+        if t.get("auto_transfer"):
+            steps["builtin"] += 1                       # card-payment detection
+        elif k and k in cache and not is_provisional(cache[k]):
+            steps["saved"] += 1
+        elif match_user_rules(desc, rules):
+            steps["rules"] += 1
+        elif match_rules(desc):
+            steps["builtin"] += 1
+        else:
+            steps["ai"] += 1
+
+    saved = []
+    for k, entry in cache.items():
+        if is_provisional(entry):
+            continue
+        ts = per_key.get(k, [])
+        saved.append({"key": k, "name": ts[0].get("display_name") if ts else k.title(),
+                      "category": get_category_from_cache(entry), "transactions": len(ts)})
+    saved.sort(key=lambda s: (-s["transactions"], s["name"]))
+
+    corrections = load_corrections()
+    suggestions = []
+    for s in accuracy.suggest_rules(rows, corrections, cache, rules):
+        suggestions.append({"pattern": s["pattern"], "category": s["category"],
+                            **_rule_matches(s["pattern"], s["category"], rows, cache)})
+
+    return {
+        "total": len(rows),
+        "steps": steps,
+        "review": sum(1 for t in rows if t.get("needs_review")),
+        "builtin_rules": len(RULES),
+        "rules": [{"pattern": r["pattern"], "category": r["category"], "created": r.get("created"),
+                   **_rule_matches(r["pattern"], r["category"], rows, cache)} for r in rules],
+        "suggestions": suggestions,
+        "saved": saved,
+    }
+
+
+class RulePreviewPayload(BaseModel):
+    pattern: str
+    category: str = "Other"
+
+
+@app.post("/rules/preview")
+def preview_rule(payload: RulePreviewPayload, _: str = Depends(require_auth)):
+    """What a rule would catch, before it's saved. Writes nothing."""
+    pattern = payload.pattern.strip().upper()
+    if len(pattern) < 2:
+        return {"matches": 0, "overridden": 0, "would_change": 0, "sample": []}
+    return _rule_matches(pattern, payload.category, _load_all_transactions(), load_cache(CACHE_PATH))
+
+
+@app.patch("/rules")
+def change_rule_category(payload: UserRulePayload, _: str = Depends(require_auth)):
+    if payload.category not in ALLOWED:
+        raise HTTPException(400, f"Category must be one of: {', '.join(sorted(ALLOWED))}")
+    rules = load_user_rules()
+    rule = next((r for r in rules if r.get("pattern") == payload.pattern.strip().upper()), None)
+    if not rule:
+        raise HTTPException(404, "No such rule")
+    rule["category"] = payload.category
+    save_user_rules(rules)
+    return {"ok": True, "rules": rules}
+
+
+class SavedAnswerPayload(BaseModel):
+    key: str
+    category: str
+
+
+@app.patch("/cache")
+def change_saved_answer(payload: SavedAnswerPayload, _: str = Depends(require_auth)):
+    """Change a merchant's saved answer. Every transaction from that merchant
+    follows it on the next read. Not logged as a model error: it's you
+    changing your own answer, not a correction of a guess."""
+    if payload.category not in ALLOWED:
+        raise HTTPException(400, f"Category must be one of: {', '.join(sorted(ALLOWED))}")
+    cache = load_cache(CACHE_PATH)
+    if payload.key not in cache:
+        raise HTTPException(404, "No saved answer for that merchant")
+    cache[payload.key] = {"category": payload.category, "source": "user_correction", "confidence": 1.0}
+    save_cache(CACHE_PATH, cache)
+    return {"status": "saved", "key": payload.key, "category": payload.category}
 
 
 def load_anomaly_dismissals() -> list:

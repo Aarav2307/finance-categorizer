@@ -10,7 +10,7 @@ import HistoryView from './components/HistoryView'
 import RecurringCard from './components/RecurringCard'
 import AccountsView from './components/AccountsView'
 import MerchantsView from './components/MerchantsView'
-import AccuracyView from './components/AccuracyView'
+import RulesView from './components/RulesView'
 import ReviewQueue from './components/ReviewQueue'
 import MigrationView from './components/MigrationView'
 import DashboardView from './components/DashboardView'
@@ -492,7 +492,7 @@ export default function App() {
 
   if (view === 'accuracy') {
     return (
-      <>{nav}<AccuracyView /></>
+      <>{nav}<RulesView /></>
     )
   }
 
