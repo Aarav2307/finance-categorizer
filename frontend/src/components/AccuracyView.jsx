@@ -173,8 +173,9 @@ export default function AccuracyView({ onBack, onUpload, onViewHistory, userBadg
                   </span>
                 </p>
                 <p className="acc-caveat">
-                  A guess isn’t remembered until you confirm it, so unconfirmed ones are asked
-                  again on every upload. Adding a rule below is the way to stop the repeats.
+                  These come from statements uploaded before the model’s guesses were remembered.
+                  Now a guess is kept the first time a description is asked about (it still waits
+                  in Review), so later uploads reuse it instead of asking again.
                 </p>
                 {redundant_llm.worst?.length > 0 && (
                   <ul className="acc-confused">

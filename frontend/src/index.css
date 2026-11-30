@@ -1,4 +1,6 @@
-@import url('https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Inter:wght@400;500;600;700&display=swap');
+/* Fonts are bundled (imported in main.jsx), not fetched from Google: the app
+   promises it runs locally, and a font request on every launch told Google
+   each time it was opened. */
 
 /* ── Design tokens: The Paper Ledger ─────────────────────────────────────────
    A private financial record on paper, not a glowing screen. Depth comes from
@@ -52,8 +54,8 @@
   --shadow-float:   0 4px 12px rgba(26,29,38,0.08), 0 12px 32px rgba(26,29,38,0.12);
 
   /* Type */
-  --font-display:   'Fraunces', Georgia, 'Times New Roman', serif;
-  --font-body:      'Inter', system-ui, sans-serif;
+  --font-display:   'Fraunces Variable', 'Fraunces', Georgia, 'Times New Roman', serif;
+  --font-body:      'Inter Variable', 'Inter', system-ui, sans-serif;
 }
 
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -1774,6 +1776,21 @@ select option { background: var(--bg-elevated); color: var(--text-primary); }
     flex-wrap: wrap;
     row-gap: 0.4rem;
   }
+  /* The desktop label reserves 13ch at 2rem, which alone is most of a phone's
+     width and pushed the "next month" arrow onto a line of its own. */
+  .dash-month-label { font-size: 1.6rem; min-width: 0; }
+
+  /* Top spending and Upcoming charges side by side left each ~160px; the
+     spending rows overflowed into the next card and amounts were cut off. */
+  .dash-middle-row { grid-template-columns: 1fr; }
+
+  .dash-stat-value { font-size: 1.6rem; white-space: nowrap; }
+}
+
+/* Below this even two stat cards are too narrow for an amount like
+   "−$1,546.74", which broke across lines with the minus sign alone. */
+@media (max-width: 480px) {
+  .dash-stat-row { grid-template-columns: 1fr; }
 }
 
 /* ── Settle Up ────────────────────────────────────────────────────────────────

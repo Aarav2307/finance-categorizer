@@ -48,11 +48,11 @@ def redundant_llm_calls(transactions) -> dict:
     """
     LLM calls spent re-answering a description it had already been asked about.
 
-    /categorize never writes an LLM result back to the cache — only an explicit
-    correction or review does — so an unconfirmed guess is re-queried on every
-    upload. Reported, deliberately not fixed here: caching unconfirmed guesses
-    trades these repeat calls for silently propagating a wrong answer, which is
-    a product decision rather than a reporting one.
+    Historical: /categorize used to keep no record of a model guess, so an
+    unconfirmed one was asked again on every upload. It now remembers each
+    guess provisionally (categorize.provisional_entry) and a later upload
+    reuses it with source "cache_provisional", not "llm" — so these counts
+    come from rows uploaded before that, and new uploads don't add to them.
     """
     rows = _llm_rows(transactions)
     keys = Counter(merchant_key(t.get("description", "")) for t in rows)
