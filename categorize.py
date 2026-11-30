@@ -6,6 +6,8 @@ from rich.console import Console
 from rich.table import Table
 from rich import box
 
+from clean import merchant_key
+
 load_dotenv(find_dotenv(usecwd=True))
 
 console = Console()
@@ -36,7 +38,14 @@ MODEL = ANTHROPIC_MODEL
 
 # Small local models degrade on long batches, and one oversized request used to
 # blow the token budget and raise an uncaught JSONDecodeError mid-upload.
+# Applies to the Anthropic path only; the local model is asked one merchant at
+# a time (see categorize()).
 LLM_BATCH_SIZE = 25
+
+# Hard cap on how much the local model may write per call. A one-row answer is
+# ~30 tokens; at temperature 0 llama3.2 can fall into a repetition loop (once
+# 106,946 characters of broken JSON), which this cuts off in well under a second.
+LOCAL_MAX_TOKENS = 256
 
 # A 3B local model reports confidence 1.0 on everything, including the ones it
 # gets wrong (it files Blue Bottle Coffee under Groceries, at "certainty").
@@ -668,7 +677,7 @@ def _categorize_ollama(txns: list[dict]) -> list[dict]:
         # Ask for JSON explicitly — a 3B model is markedly more reliable with
         # this set than when asked politely in the prompt alone.
         format="json",
-        options={"temperature": 0},
+        options={"temperature": 0, "num_predict": LOCAL_MAX_TOKENS},
     )
     results = _parse_results(resp["message"]["content"])
     for r in results:
@@ -711,32 +720,93 @@ def categorize(txns: list[dict]) -> list[dict]:
     """
     Categorize transactions the cache and rules didn't match.
 
-    Runs locally by default (see LLM_PROVIDER). Batched, and degrades to
-    low-confidence 'Other' rather than raising — a model being unreachable
-    should never cost the user their upload.
+    Runs locally by default (see LLM_PROVIDER), and degrades to low-confidence
+    'Other' rather than raising — a model being unreachable should never cost
+    the user their upload.
     """
     if not txns:
         return []
     if LLM_PROVIDER == "none":
         return _unreviewed(txns)
 
-    backend = _categorize_anthropic if LLM_PROVIDER == "anthropic" else _categorize_ollama
+    if LLM_PROVIDER == "anthropic":
+        results = _batched(_categorize_anthropic, txns)
+    else:
+        results = _per_merchant(_categorize_ollama, txns)
 
-    results: list[dict] = []
-    for i in range(0, len(txns), LLM_BATCH_SIZE):
-        chunk = txns[i:i + LLM_BATCH_SIZE]
-        try:
-            results.extend(backend(chunk))
-        except Exception as e:  # noqa: BLE001 — one bad batch must not sink the upload
-            console.print(f"[yellow]Categorization unavailable for {len(chunk)} transaction(s): {e}[/yellow]")
-            results.extend(_unreviewed(chunk))
-
-    results = _sanitize(results, txns)
+    results = _no_income_for_money_out(results, txns)
 
     # Guarantee one result per input, whatever the model returned.
     seen = {r["id"] for r in results}
     results.extend(_unreviewed([t for t in txns if t["id"] not in seen]))
     return results
+
+
+def _call(backend, rows: list[dict]) -> list[dict]:
+    try:
+        return backend(rows)
+    except Exception as e:  # noqa: BLE001 — one bad call must not sink the upload
+        console.print(f"[yellow]Categorization unavailable for {len(rows)} transaction(s): {e}[/yellow]")
+        return _unreviewed(rows)
+
+
+def _batched(backend, txns: list[dict]) -> list[dict]:
+    results: list[dict] = []
+    for i in range(0, len(txns), LLM_BATCH_SIZE):
+        results.extend(_call(backend, txns[i:i + LLM_BATCH_SIZE]))
+    return _sanitize(results, txns)
+
+
+def _per_merchant(backend, txns: list[dict]) -> list[dict]:
+    """
+    Ask the local model about one merchant per call, and give every row of
+    that merchant the same answer.
+
+    Batched, llama3.2 does not read the rows: the reply is a list of
+    {id, category} with nothing tying a label to its description, so greedy
+    decoding labels the first row and copies that label down the list. A real
+    card statement came back "Groceries" x 20 in upload order and "Dining" x 20
+    reversed. One row per call leaves nothing to copy from, makes the answer
+    independent of row order, and on that statement scored 7 of 9 merchants
+    right against 3 — in 6s against 14s, since 13 rows of one shop became one
+    call and Ollama reuses the processed system prompt between calls.
+
+    Rows naming no merchant (merchant_key is None) are asked about one by one.
+    """
+    groups: dict = {}
+    for t in txns:
+        key = merchant_key(t.get("desc", "")) or ("row", t["id"])
+        groups.setdefault(key, []).append(t)
+
+    reps = [rows[0] for rows in groups.values()]
+    results: list[dict] = []
+    for rep in reps:
+        results.extend(_call(backend, [rep]))
+    answers = {r["id"]: r for r in _sanitize(results, reps)}
+
+    out: list[dict] = []
+    for rows in groups.values():
+        answer = answers.get(rows[0]["id"])
+        if answer is not None:
+            out.extend({**answer, "id": t["id"]} for t in rows)
+    return out
+
+
+def _no_income_for_money_out(results: list[dict], txns: list[dict]) -> list[dict]:
+    """
+    A charge is never Income. The local model does say so (Wisconsin Athletics,
+    -$176, came back Income), and an Income guess on money going out would
+    quietly add a purchase to earnings once confirmed in a hurry. Make it Other
+    at 0.0 instead, so Review asks rather than proposes something impossible.
+    """
+    amounts = {t["id"]: t.get("amount") for t in txns}
+    out = []
+    for r in results:
+        amt = amounts.get(r["id"])
+        if r["category"] == "Income" and isinstance(amt, (int, float)) and amt < 0:
+            r = {**r, "category": "Other", "confidence": 0.0}
+        out.append(r)
+    return out
 
 
 def _sanitize(results: list, txns: list[dict]) -> list[dict]:

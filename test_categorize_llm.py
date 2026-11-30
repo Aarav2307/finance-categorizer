@@ -78,14 +78,14 @@ def test_partial_model_response_is_backfilled(monkeypatch):
 
 def test_batches_are_chunked(monkeypatch):
     """One oversized request used to blow the token budget mid-upload."""
-    c = _reload(monkeypatch, LLM_PROVIDER="local")
+    c = _reload(monkeypatch, LLM_PROVIDER="anthropic")
     sizes = []
 
     def fake(chunk):
         sizes.append(len(chunk))
         return [{"id": t["id"], "category": "Other", "confidence": 0.5} for t in chunk]
 
-    monkeypatch.setattr(c, "_categorize_ollama", fake)
+    monkeypatch.setattr(c, "_categorize_anthropic", fake)
     c.categorize(_txns(c.LLM_BATCH_SIZE * 2 + 3))
     assert max(sizes) <= c.LLM_BATCH_SIZE
     assert len(sizes) == 3
@@ -228,3 +228,104 @@ def test_malformed_model_replies_never_fail_the_upload(monkeypatch):
     assert out[3]["category"] == "Health"       # first reply wins
     assert out[3]["confidence"] == 0.0
     assert out[5]["confidence"] == 1.0          # clamped
+
+
+# ── One merchant per local call ───────────────────────────────────────────────
+# Batched, llama3.2 labelled the first row and copied that label down the list:
+# a real card statement came back "Groceries" x 20. These pin the fix.
+
+_CARD = [
+    {"id": 0, "desc": "FRESH MADISON MARKET 3361 MADISON WI", "amount": -12.40},
+    {"id": 1, "desc": "ZYBOOKS.COM 8338614797 CA",            "amount": -78.00},
+    {"id": 2, "desc": "FRESH MADISON MARKET 3361 MADISON WI", "amount": -6.15},
+    {"id": 3, "desc": "RISING SONS DELI MADISON WI",          "amount": -21.30},
+    {"id": 4, "desc": "FRESH MADISON MARKET 3361 MADISON WI", "amount": -3.99},
+]
+_TRUTH = {"FRESH": "Groceries", "ZYBOOKS": "Education", "RISING": "Dining"}
+
+
+def _copy_down_model(calls):
+    """Behaves like llama3.2 batched: the first row's answer for every row."""
+    def fake(chunk):
+        calls.append([t["desc"] for t in chunk])
+        first = next(v for k, v in _TRUTH.items() if k in chunk[0]["desc"])
+        return [{"id": t["id"], "category": first, "confidence": 0.6} for t in chunk]
+    return fake
+
+
+def test_local_model_is_asked_once_per_merchant(monkeypatch):
+    c = _reload(monkeypatch, LLM_PROVIDER="local")
+    calls = []
+    monkeypatch.setattr(c, "_categorize_ollama", _copy_down_model(calls))
+    out = {r["id"]: r["category"] for r in c.categorize(_CARD)}
+
+    assert all(len(chunk) == 1 for chunk in calls)
+    assert len(calls) == 3                      # 3 merchants, not 5 rows
+    assert out == {0: "Groceries", 1: "Education", 2: "Groceries",
+                   3: "Dining", 4: "Groceries"}
+
+
+def test_answers_do_not_depend_on_row_order(monkeypatch):
+    c = _reload(monkeypatch, LLM_PROVIDER="local")
+    monkeypatch.setattr(c, "_categorize_ollama", _copy_down_model([]))
+    forward = {r["id"]: r["category"] for r in c.categorize(_CARD)}
+    backward = {r["id"]: r["category"] for r in c.categorize(_CARD[::-1])}
+    assert forward == backward
+
+
+def test_rows_without_a_merchant_are_asked_individually(monkeypatch):
+    c = _reload(monkeypatch, LLM_PROVIDER="local")
+    monkeypatch.setattr(c, "merchant_key", lambda _d: None)
+    calls = []
+    monkeypatch.setattr(c, "_categorize_ollama", _copy_down_model(calls))
+    c.categorize(_CARD)
+    assert len(calls) == len(_CARD)
+
+
+def test_one_failed_merchant_call_costs_only_that_merchant(monkeypatch):
+    c = _reload(monkeypatch, LLM_PROVIDER="local")
+    good = _copy_down_model([])
+
+    def flaky(chunk):
+        if "ZYBOOKS" in chunk[0]["desc"]:
+            raise RuntimeError("timeout")
+        return good(chunk)
+
+    monkeypatch.setattr(c, "_categorize_ollama", flaky)
+    out = {r["id"]: r for r in c.categorize(_CARD)}
+    assert out[1]["category"] == "Other" and out[1]["confidence"] == 0.0
+    assert out[0]["category"] == out[2]["category"] == "Groceries"
+
+
+def test_local_reply_length_is_capped(monkeypatch):
+    """At temperature 0 the model once looped for 106,946 characters."""
+    c = _reload(monkeypatch, LLM_PROVIDER="local")
+    seen = {}
+
+    class FakeClient:
+        def __init__(self, host=None): pass
+        def chat(self, **kw):
+            seen.update(kw["options"])
+            return {"message": {"content": json.dumps(
+                {"results": [{"id": 0, "category": "Dining", "confidence": 1.0}]})}}
+
+    import sys, types
+    fake = types.ModuleType("ollama")
+    fake.Client = FakeClient
+    monkeypatch.setitem(sys.modules, "ollama", fake)
+    c._categorize_ollama([{"id": 0, "desc": "SQ *BLUE BOTTLE", "amount": -6.25}])
+    assert 0 < seen["num_predict"] <= 512
+
+
+@pytest.mark.parametrize("provider", ["local", "anthropic"])
+def test_a_charge_is_never_income(monkeypatch, provider):
+    """Wisconsin Athletics, -$176, came back Income from the local model."""
+    c = _reload(monkeypatch, LLM_PROVIDER=provider)
+    txns = [{"id": 0, "desc": "WISCONSIN ATHLETICS MADISON WI", "amount": -176.0},
+            {"id": 1, "desc": "UW MADISON PAYROLL", "amount": 1200.0}]
+    reply = lambda chunk: [{"id": t["id"], "category": "Income", "confidence": 0.6} for t in chunk]
+    monkeypatch.setattr(c, "_categorize_ollama", reply)
+    monkeypatch.setattr(c, "_categorize_anthropic", reply)
+    out = {r["id"]: r for r in c.categorize(txns)}
+    assert out[0]["category"] == "Other" and out[0]["confidence"] == 0.0
+    assert out[1]["category"] == "Income"
