@@ -28,7 +28,19 @@ async function send(url, method, body) {
   return res.json()
 }
 
-export default function RulesView() {
+// Scroll within the page without touching the URL: the app keeps the current
+// page in the hash (#accuracy), so an in-page link like #saved was read as an
+// unknown page and sent you to Month.
+function scrollToSection(id, focusId) {
+  const el = document.getElementById(id)
+  if (!el) return
+  const smooth = !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  // A table row ignores scroll-margin, so centre it rather than leave it under the sticky nav.
+  el.scrollIntoView({ behavior: smooth ? 'smooth' : 'auto', block: focusId ? 'center' : 'start' })
+  if (focusId) document.getElementById(focusId)?.focus({ preventScroll: true })
+}
+
+export default function RulesView({ onOpenReview }) {
   const [data, setData] = useState(null)
   const [failed, setFailed] = useState(false)
   const [error, setError] = useState('')
@@ -70,7 +82,7 @@ export default function RulesView() {
           <h1 className="st-title">Rules</h1>
           <p className="st-lede">How each of your <b>{data.total.toLocaleString()} transactions</b> gets its category. The steps run in order; the first that decides wins.</p>
         </div>
-        <a className="st-btn primary ru-new-link" href="#new-rule" onClick={() => setTimeout(() => document.getElementById('new-rule-input')?.focus(), 0)}>+ New rule</a>
+        <button type="button" className="st-btn primary ru-new-link" onClick={() => scrollToSection('new-rule', 'new-rule-input')}>+ New rule</button>
       </div>
 
       <ol className="ru-steps">
@@ -84,7 +96,9 @@ export default function RulesView() {
               <span className={`ru-step-bar${s.key === 'ai' ? ' ai' : ''}`}><i style={{ width: `${(100 * n / Math.max(1, data.total)).toFixed(1)}%` }} /></span>
             </>
           )
-          return <li key={s.key}>{s.anchor ? <a className="ru-step" href={`#${s.anchor}`}>{inner}</a> : <div className="ru-step">{inner}</div>}</li>
+          const go = s.anchor ? () => scrollToSection(s.anchor) : onOpenReview
+          const hint = s.anchor ? `Go to ${s.title.toLowerCase()}` : 'Open Review'
+          return <li key={s.key}><button type="button" className="ru-step" onClick={go} title={hint}>{inner}</button></li>
         })}
       </ol>
 

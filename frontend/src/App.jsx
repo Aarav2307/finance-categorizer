@@ -492,7 +492,7 @@ export default function App() {
 
   if (view === 'accuracy') {
     return (
-      <>{nav}<RulesView /></>
+      <>{nav}<RulesView onOpenReview={() => setView('review')} /></>
     )
   }
 
