@@ -280,3 +280,8 @@ def test_a_refund_shares_its_purchase_merchant():
 ])
 def test_order_and_unhyphenated_phone_numbers_are_not_the_merchant(raw, key):
     assert merchant_key(raw) == key
+
+
+def test_every_bank_venmo_row_is_one_merchant():
+    assert merchant_key("ACH: VENMO -PAYMENT") == merchant_key("ACH:VENMO -PAYMENT") \
+        == merchant_key("ACH:VENMO -CASHOUT") == "VENMO"

@@ -229,3 +229,17 @@ def test_only_income_rows_count_as_earnings():
     assert not settle.is_refund({"amount": 15.0, "category": "Transfers"})
     assert not settle.is_refund({"amount": 15.0, "category": "Zelle"})
     assert not settle.is_refund({"amount": -15.0, "category": "Shopping"})
+
+
+def test_venmo_is_spending_and_a_cashout_nets_against_it():
+    """Venmo pays a person; filed as Transfers it vanished from spending."""
+    from categorize import match_rules
+    out = {"date": "04/20/2026", "amount": -13.0, "description": "ACH:VENMO -PAYMENT",
+           "category": match_rules("ACH:VENMO -PAYMENT")}
+    card = {"date": "09/28/2026", "amount": -6.18, "description": "VENMO *Jordan Lee Visa Direct NY",
+            "category": match_rules("VENMO *Jordan Lee Visa Direct NY")}
+    back = {"date": "02/20/2026", "amount": 8.05, "description": "ACH:VENMO -CASHOUT",
+            "category": match_rules("ACH:VENMO -CASHOUT")}
+    s = settle.summarize([out, card, back])
+    assert s["true_spending"] == 11.13
+    assert s["true_income"] == 0.0

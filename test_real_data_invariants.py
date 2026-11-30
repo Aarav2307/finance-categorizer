@@ -311,9 +311,10 @@ def test_history_totals_are_stable():
     # (card), each reconciled against its statement, and after refunds stopped
     # counting as income: returns and credits now reduce spending instead
     # (income fell by the $115.68 of them already in history). Nov includes
-    # $139.37 of eBay orders that the PAYPAL → Transfers rule used to drop.
+    # $139.37 of eBay orders that the PAYPAL → Transfers rule used to drop,
+    # and $42.78 of Venmo payments the VENMO → Transfers rule used to drop.
     assert len(txns) == 1244, f"transaction count moved to {len(txns)}"
-    assert summary["true_spending"] == 89215.45, \
+    assert summary["true_spending"] == 89258.23, \
         f"spending moved to {summary['true_spending']}"
     assert summary["true_income"] == 44501.00, \
         f"income moved to {summary['true_income']}"

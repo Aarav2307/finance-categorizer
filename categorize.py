@@ -136,7 +136,12 @@ RULES: list[tuple[re.Pattern, str]] = [
 
     # ── Peer transfers ───────────────────────────────────────────────────────
     (re.compile(r'\bZELLE\b'),                          'Zelle'),
-    (re.compile(r'\bVENMO\b'),                          'Transfers'),
+    # Venmo is paying a person, usually your share of something: spending, not
+    # money moving between your own accounts. As Transfers, $42.78 of it fell
+    # out of spending. A cash-out then counts as a refund and nets against it,
+    # the way a Zelle repayment does. The row never says what it was for, so
+    # Other; a per-person answer saved in Review (cache) still wins.
+    (re.compile(r'\bVENMO\b'),                          'Other'),
     (re.compile(r'\bCASH APP\b'),                       'Transfers'),
     (re.compile(r'\bPAYPAL\b'),                         'Transfers'),
     (re.compile(r'\bWIRE TRANSFER\b'),                  'Transfers'),

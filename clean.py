@@ -213,7 +213,9 @@ def clean_description(raw: str) -> str:
         return "Transfer to Savings"
     if re.match(r'Ach:University Of Wi', raw, re.IGNORECASE):
         return "Paycheck"
-    if re.match(r'Ach:Venmo', raw, re.IGNORECASE):
+    # "ACH: VENMO -PAYMENT" (with a space) is the same Venmo, and keyed apart
+    # it missed the saved answer for the rest.
+    if re.match(r'Ach:\s*Venmo', raw, re.IGNORECASE):
         return "Venmo"
     if re.match(r'^Venmo\s+\d+', raw, re.IGNORECASE):
         return "Venmo"

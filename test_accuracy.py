@@ -93,8 +93,8 @@ def test_never_suggests_something_the_built_in_rules_already_handle():
 
 def test_never_suggests_a_rule_that_would_overrule_a_settled_row():
     """The real trap: 'PAYMENT - THANK YOU' shortens to 'PAYMENT', which also
-    matches 'ACH:VENMO -PAYMENT'. Those are settled as Transfers by the
-    built-in Venmo rule, so the suggestion must be withheld entirely."""
+    matches 'ACH:VENMO -PAYMENT'. Those are settled by the built-in Venmo
+    rule, so the suggestion must be withheld entirely."""
     txns = ([_txn("PAYMENT - THANK YOU", "Credit Card Bill", "cache")] * 3
             + [_txn("PAYMENT SOMETHING ELSE", "Transfers", "rule")] * 8)
     out = accuracy.suggest_rules(
