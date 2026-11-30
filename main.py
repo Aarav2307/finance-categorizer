@@ -1100,7 +1100,17 @@ async def categorize_upload(
     _: str = Depends(require_auth),
 ):
     content = await file.read()
-    ext = (file.filename or '').lower().split('.')[-1]
+    # Everything after the read is blocking work: PDF parsing, OCR and the
+    # model, which can take a minute. Run on the event loop, it froze the whole
+    # server — no page could load until the upload finished. In a worker
+    # thread, reads carry on; writes still wait their turn (one_write_at_a_time).
+    return await anyio.to_thread.run_sync(
+        _categorize_content, content, file.filename or "", label, account_name, account_type, force)
+
+
+def _categorize_content(content: bytes, filename: str, label: str, account_name: str,
+                        account_type: str, force: bool) -> dict:
+    ext = filename.lower().split('.')[-1]
 
     # Same bytes already ingested? Every row would be counted twice.
     incoming_hash = dedup.file_hash(content)

@@ -118,3 +118,34 @@ def test_concurrent_saves_lose_nothing(monkeypatch):
     assert not errors
     saved = json.loads(main.CACHE_PATH.read_text())
     assert len(saved) == 20
+
+
+# ── An upload doesn't freeze the server ───────────────────────────────────────
+
+def test_pages_still_load_while_an_upload_is_working(monkeypatch):
+    """/categorize ran PDF parsing, OCR and the model on the event loop, so no
+    page could load until an upload finished — a minute, with the model."""
+    def slow_model(batch):
+        time.sleep(1.5)
+        return [{"id": t["id"], "category": "Dining", "confidence": 0.6} for t in batch]
+    monkeypatch.setattr(main, "run_llm", slow_model)
+
+    csv_bytes = b"Date,Description,Amount\n03/01/2026,SOME BRAND NEW MERCHANT XYZ,-9.00\n"
+    auth = {"Authorization": f"Bearer {main.create_token('t@t.com')}"}
+
+    with TestClient(main.app) as client:     # one shared event loop, as in the real server
+        upload = {}
+        t = threading.Thread(target=lambda: upload.update(r=client.post(
+            "/categorize", headers=auth,
+            files={"file": ("stmt.csv", csv_bytes, "text/csv")}, data={"label": "Test"})))
+        t.start()
+        time.sleep(0.3)                      # the upload is now inside the model call
+
+        started = time.monotonic()
+        page = client.get("/history", headers=auth)
+        waited = time.monotonic() - started
+        t.join()
+
+    assert page.status_code == 200
+    assert waited < 0.8, f"a page waited {waited:.2f}s for the upload"
+    assert upload["r"].status_code == 200
