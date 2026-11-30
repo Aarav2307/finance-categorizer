@@ -103,13 +103,30 @@ def _amount(raw: Optional[str]) -> Optional[float]:
         return None
 
 
+# OFX 1.x caps NAME at 32 characters. Chase fills it to the limit and carries
+# the rest into MEMO, cutting wherever character 32 falls — mid-word too:
+#     NAME 'BOOK TRANSFER CREDIT B/O: INDUSI'   MEMO 'ND BANK LIMITED MUMBAI MH INDIA'
+#     NAME 'UWMSNBURSAROFFC  6082659738 0006'   MEMO '000000      WEB ID: MSNE00000'
+_NAME_LIMIT = 32
+# Chase card purchases end MEMO with the purchase date ('10/21'). The PDF
+# prints it *before* the merchant, where clean.py already removes it; at the
+# end it blocks the city/state strip and splits the merchant's cache key.
+_TRAILING_DATE_RE = re.compile(r'\s*\b\d{2}/\d{2}\s*$')
+
+
 def _description(block: str) -> Optional[str]:
     name, memo = _tag(block, 'NAME'), _tag(block, 'MEMO')
+    if memo:
+        memo = _TRAILING_DATE_RE.sub('', memo)
     if name and memo and memo.upper() not in name.upper():
-        # Banks truncate NAME to 32 characters and put the rest — often the
-        # part that says who was paid — in MEMO.
-        return f"{name} {memo}"
-    return name or memo or _tag(block, 'PAYEE')
+        # A full-length NAME was cut off, so MEMO continues it directly —
+        # joining with a space would split '0000000000' into '0006 000000'.
+        # (Occasionally the cut fell between words — 'CHARLOTTE' + 'NC' — and
+        # this glues them; that costs a display space, never a cache key.)
+        joined = name + memo if len(name) == _NAME_LIMIT else f"{name} {memo}"
+        return re.sub(r'\s{2,}', ' ', joined)
+    desc = name or memo or _tag(block, 'PAYEE')
+    return re.sub(r'\s{2,}', ' ', desc) if desc else None
 
 
 def is_ofx(content: bytes) -> bool:

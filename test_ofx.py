@@ -193,3 +193,26 @@ def test_an_overlapping_download_is_flagged_by_the_banks_ids(monkeypatch):
     # Only CC003 is the same row; CC101/CC102 have new IDs, and CC104 is a
     # second real charge despite matching CC003's date, amount and name.
     assert [d["index"] for d in dupes] == [2]
+
+
+# ── Chase's 32-character NAME ─────────────────────────────────────────────────
+
+def _one(name, memo):
+    return ofx.parse_ofx(
+        f"<OFX><BANKACCTFROM><ACCTID>1</BANKACCTFROM><BANKTRANLIST><STMTTRN><DTPOSTED>20251014"
+        f"<TRNAMT>-1.00<NAME>{name}<MEMO>{memo}</STMTTRN></BANKTRANLIST></OFX>".encode()
+    ).transactions[0]["description"]
+
+
+def test_a_name_cut_at_32_characters_is_rejoined_without_a_space():
+    """Seen in a real Chase download: the cut falls mid-number and mid-word."""
+    assert _one("UWMSNBURSAROFFC  6082659738 0006", "000000      WEB ID: MSNE00000") == \
+        "UWMSNBURSAROFFC 6082659738 0000000000 WEB ID: MSNE00000"
+    assert _one("BOOK TRANSFER CREDIT B/O: INDUSI", "ND BANK LIMITED") == \
+        "BOOK TRANSFER CREDIT B/O: INDUSIND BANK LIMITED"
+
+
+def test_the_purchase_date_chase_appends_is_dropped():
+    assert _one("UW GORDON DINING MADISON WI", "09/30") == "UW GORDON DINING MADISON WI"
+    assert _one("CPI*CANTEEN VENDING M 800-628-83", "63 WI        10/20") == \
+        "CPI*CANTEEN VENDING M 800-628-8363 WI"
