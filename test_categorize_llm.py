@@ -329,3 +329,15 @@ def test_a_charge_is_never_income(monkeypatch, provider):
     out = {r["id"]: r for r in c.categorize(txns)}
     assert out[0]["category"] == "Other" and out[0]["confidence"] == 0.0
     assert out[1]["category"] == "Income"
+
+
+# ── Built-in rules ────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("desc,expected", [
+    ("PAYPAL *EBAY 402-935-7733 CA", "Shopping"),     # was Transfers: $139 lost from spending
+    ("PAYPAL *ETSY 402-935-7733 CA", "Shopping"),
+    ("ACH:PAYPAL -INST XFER", "Transfers"),           # a real transfer stays one
+    ("ACH: PAYPAL -PURCHASE", "Transfers"),
+])
+def test_paypal_is_how_it_was_paid_not_who(desc, expected):
+    assert categorize.match_rules(desc) == expected

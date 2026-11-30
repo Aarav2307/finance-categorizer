@@ -88,6 +88,11 @@ def normalize(desc: str) -> str:
     # Payment processor prefixes (SQ *, PP *, etc.)
     s = re.sub(r'\bSQ\s*\*\s*', '', s)                   # Square: "SQ *BLUE BOTTLE" → "BLUE BOTTLE"
     s = re.sub(r'\bPP\s*\*\s*', '', s)                   # PayPal: "PP *ETSY" → "ETSY"
+    # Spelled out on card statements: "PAYPAL *EBAY". PayPal is how it was paid,
+    # not who; left in, the PAYPAL → Transfers rule beat EBAY → Shopping and
+    # $139 of eBay orders vanished from spending. Bare transfers
+    # ("ACH:PAYPAL -INST XFER") have no "*" and still match Transfers.
+    s = re.sub(r'\bPAYPAL\s*\*\s*', '', s)
     s = re.sub(r'\bSP\s*\*\s*', '', s)                   # Stripe
     s = re.sub(r'\bTST\s*\*\s*', 'TST ', s)              # Toast POS — keep TST for dining rule
     s = re.sub(r'\bDD\s*\*\s*', '', s)                   # DoorDash direct: "DD *DOORDASH"

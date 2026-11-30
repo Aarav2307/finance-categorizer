@@ -163,6 +163,7 @@ BASELINE: dict[str, tuple[int, float, float]] = {
     "UWCU CC/UWCU CC Aug 2026.pdf":          (9,   1909.10, 0),
     "UWCU CC/UWCU CC Sept 2026.pdf":         (79,  1135.20, 2629.46),
     "UWCU CC/UWCU CC Oct 2026.pdf":          (71,  1443.68, 671.02),
+    "UWCU CC/UWCU CC Nov 2026.pdf":          (32,  1686.09, 797.79),
 
     "Wells Fargo/Sample Statement.pdf":      (22,  1181.88, 1291.34),
 }
@@ -306,12 +307,13 @@ def test_history_totals_are_stable():
     # the product while this test stayed green.
     summary = settle.summarize(txns, main.load_settle_overrides())
 
-    # Re-pinned 2026-11-29 after adding Aug–Oct 2026 (bank) and Aug–Oct 2026
+    # Re-pinned 2026-11-29 after adding Aug–Oct 2026 (bank) and Aug–Nov 2026
     # (card), each reconciled against its statement, and after refunds stopped
-    # counting as income: $371.86 of returns and credits now reduce spending
-    # instead (income fell by the $115.68 of them already in history).
-    assert len(txns) == 1212, f"transaction count moved to {len(txns)}"
-    assert summary["true_spending"] == 87554.49, \
+    # counting as income: returns and credits now reduce spending instead
+    # (income fell by the $115.68 of them already in history). Nov includes
+    # $139.37 of eBay orders that the PAYPAL → Transfers rule used to drop.
+    assert len(txns) == 1244, f"transaction count moved to {len(txns)}"
+    assert summary["true_spending"] == 89215.45, \
         f"spending moved to {summary['true_spending']}"
     assert summary["true_income"] == 44501.00, \
         f"income moved to {summary['true_income']}"
