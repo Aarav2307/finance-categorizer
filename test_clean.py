@@ -270,3 +270,13 @@ def test_card_posting_reference_is_not_part_of_the_merchant():
 
 def test_a_refund_shares_its_purchase_merchant():
     assert merchant_key("NEWEGG INC. DIAMOND BAR CA CREDIT") == merchant_key("NEWEGG INC. 800-390-1119 CA")
+
+
+@pytest.mark.parametrize("raw,key", [
+    ("Birkenstock 180-08672475 CA", "BIRKENSTOCK CA"),
+    ("SHEIN.COM 844-8022500 CA", merchant_key("SHEIN.COM CA")),
+    ("ADIDAS US ONLINE STORE 800-9829337 OR", merchant_key("ADIDAS US ONLINE STORE OR")),
+    ("IANS PIZZA FRANCES 178-15833699 WI", merchant_key("IANS PIZZA FRANCES WI")),
+])
+def test_order_and_unhyphenated_phone_numbers_are_not_the_merchant(raw, key):
+    assert merchant_key(raw) == key

@@ -273,6 +273,11 @@ def clean_description(raw: str) -> str:
     s = re.sub(r'\s+\S+\.\w{2,6}\b', '', s, flags=re.I)
     s = re.sub(r'\s*\(?\d{3}\)?[\s.\-]\d{3}[\s.\-]\d{4}', '', s)
     s = re.sub(r'\s*\(\d{3}\)\d{3}-\d{4}', '', s)
+    # One hyphen, then 7+ digits: a phone number missing its second hyphen
+    # ("SHEIN.COM 844-8022500") or an order/merchant number ("Birkenstock
+    # 180-08672475"). Either way not the merchant, and an order number made
+    # every purchase at the same shop a new merchant.
+    s = re.sub(r'\s+\d{3}-\d{7,}\b', '', s)
 
     # Step 4 — strip trailing address numbers and city names
     s = re.sub(r'\s*\d+[A-Za-z]+\s*$', '', s)         # "3372CHICAGO", "300MADISON"
