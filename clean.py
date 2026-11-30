@@ -101,10 +101,15 @@ KNOWN_ZELLE_CONTACTS = [
     "Taylor",
 ]
 
+US_STATES = (
+    'AL|AK|AZ|AR|CA|CO|CT|DE|DC|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|'
+    'MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY|PR'
+)
+
 # Longest alternatives first so the regex engine finds them before shorter ones.
 _CITIES_PAT = (
-    r'(?:SAN FRANCISCO|LOS ANGELES|NEW YORK|PHILADELPHIA|'
-    r'FITCHBURG|CHARLOTTE|PORTLAND|HOUSTON|PHOENIX|'
+    r'(?:SAN FRANCISCO|LOS ANGELES|PHILADELPHIA|HUNT VALLEY|NEW YORK|'
+    r'FITCHBURG|CHARLOTTE|BROOKLYN|PORTLAND|HOUSTON|PHOENIX|MIRAMAR|NEWARK|'
     r'MADISON|CHICAGO|SEATTLE|AUSTIN|BOSTON|MIAMI|DALLAS|DENVER|ATLANTA)'
 )
 
@@ -294,6 +299,12 @@ def clean_description(raw: str) -> str:
     s = re.sub(r'\s*WEB\s*ID\s*:.*$', '', s, flags=re.I)
     s = re.sub(r'(?:\s*-?\d{6,})+\s*$', '', s)
     s = re.sub(r'\s*#[A-Za-z]+\s*$', '', s)            # "#MADISON"
+    # "… MADISON WI": where the purchase happened, not who was paid. Some
+    # exports print it and some don't (the UWCU card does, the Chase PDF's
+    # "Card Purchase" form doesn't), and with it left on, one place became two
+    # merchants with two saved answers. Known cities only: "any word + state"
+    # would cut "NEW YORK NY" to "NEW" and eat "VICTORIAS SECRET ONLINE OH".
+    s = re.sub(r'\s+' + _CITIES_PAT + r'\s+(?:' + US_STATES + r')\s*$', '', s, flags=re.I)
     s = re.sub(r'\s*' + _CITIES_PAT + r'\s*$', '', s, flags=re.I)
 
     # Step 5 — final cleanup

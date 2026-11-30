@@ -285,3 +285,29 @@ def test_order_and_unhyphenated_phone_numbers_are_not_the_merchant(raw, key):
 def test_every_bank_venmo_row_is_one_merchant():
     assert merchant_key("ACH: VENMO -PAYMENT") == merchant_key("ACH:VENMO -PAYMENT") \
         == merchant_key("ACH:VENMO -CASHOUT") == "VENMO"
+
+
+# ── Where the purchase happened is not who was paid ──────────────────────────
+
+@pytest.mark.parametrize("raw,key", [
+    ("MARSHALLS #0752 MADISON WI", "MARSHALLS #0752"),
+    ("BURGER KING #27832 CHICAGO IL", "BURGER KING #27832"),
+    ("MTA*NYCT PAYGO NEW YORK NY", "NYCT PAYGO"),          # nothing of NEW YORK left
+    ("VENMO * New York NY", "VENMO"),
+    ("THE GLOBE MADISON WI", "THE GLOBE"),
+    ("NAYAX VENDING 66 HUNT VALLEY MD", "NAYAX VENDING 66"),
+    # Not a known city: left alone rather than guessed at.
+    ("VICTORIAS SECRET ONLINE OH", "VICTORIAS SECRET ONLINE OH"),
+    ("WISCONSIN ATHLETICS WI", "WISCONSIN ATHLETICS WI"),
+])
+def test_a_trailing_city_and_state_is_stripped(raw, key):
+    assert merchant_key(raw) == key
+
+
+@pytest.mark.parametrize("pdf,qfx", [
+    ("Card Purchase 09/30 Uw Gordon Dining Madison WI Card 0000", "UW GORDON DINING MADISON WI"),
+    ("Card Purchase 10/03 Uw Rhetas Dining Madison WI Card 0000", "UW RHETAS DINING MADISON WI"),
+    ("Card Purchase 10/03 Uw Madison Wisc Union Madison WI Card 0000", "UW MADISON WISC UNION MADISON WI"),
+])
+def test_one_place_is_one_merchant_whichever_export_it_came_from(pdf, qfx):
+    assert merchant_key(pdf) == merchant_key(qfx)

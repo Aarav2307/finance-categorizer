@@ -6,7 +6,7 @@ from rich.console import Console
 from rich.table import Table
 from rich import box
 
-from clean import merchant_key
+from clean import US_STATES, merchant_key
 from store import read_json, write_json
 
 load_dotenv(find_dotenv(usecwd=True))
@@ -59,10 +59,7 @@ LOCAL_MAX_CONFIDENCE = 0.6
 # ── Normalization ─────────────────────────────────────────────────────────────
 # Strip everything that makes the same merchant look different across statements
 
-_US_STATES = (
-    'AL|AK|AZ|AR|CA|CO|CT|DE|DC|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|'
-    'MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY|PR'
-)
+_US_STATES = US_STATES   # defined in clean.py, which this module imports
 
 
 def normalize(desc: str) -> str:
