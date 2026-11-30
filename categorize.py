@@ -59,6 +59,12 @@ LOCAL_MAX_CONFIDENCE = 0.6
 # ── Normalization ─────────────────────────────────────────────────────────────
 # Strip everything that makes the same merchant look different across statements
 
+_US_STATES = (
+    'AL|AK|AZ|AR|CA|CO|CT|DE|DC|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|'
+    'MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY|PR'
+)
+
+
 def normalize(desc: str) -> str:
     s = desc.upper()
     # Bank-injected prefixes — strip before anything else so the merchant name is exposed
@@ -67,7 +73,9 @@ def normalize(desc: str) -> str:
     s = re.sub(r'^APPLE PAY\s+', '', s)
     s = re.sub(r'^GPAY\s+', '', s)                       # Google Pay
     s = re.sub(r'^GOOGLE\s*PAY\s+', '', s)
-    s = re.sub(r'^ACH[:\s]\s*', '', s)                   # ACH: prefix
+    # ACH: prefix — but not when ACH is the meaning: "ACH DEP" and "ACH
+    # TRANSFER" are rules of their own, and stripping it left them unmatchable.
+    s = re.sub(r'^ACH[:\s]\s*(?!(?:DEP|TRANSFER)\b)', '', s)
     s = re.sub(r'^ORIG:\s*', '', s)                      # ACH originator tag
     s = re.sub(r'^CO:\s*', '', s)                        # ACH company tag: "CO: STARBUCKS"
     s = re.sub(r'^CID:\s*\S+\s*', '', s)                 # Customer ID tag
@@ -117,7 +125,9 @@ def normalize(desc: str) -> str:
     s = re.sub(r'\s+\b(?:INC|LLC|CORP|LTD|CO|LP)\b\.?$', '', s)
     # Location / state suffix patterns banks append
     s = re.sub(r'\s+[A-Z]{2}\s+\d{5}(?:-\d{4})?.*$', '', s)   # "MADISON WI 53703" or "WI 53703-1234"
-    s = re.sub(r'\s+[A-Z]{2}\s*$', '', s)                      # trailing state abbrev "STARBUCKS WI"
+    # Trailing state, "STARBUCKS WI" — a real one only: any two letters also
+    # took the "TV" off "APPLE TV", and that rule could never match.
+    s = re.sub(r'\s+(?:' + _US_STATES + r')\s*$', '', s)
     # Date/time injected by some banks
     s = re.sub(r'\s+\d{2}/\d{2}/\d{2,4}(?:\s+\d{2}:\d{2})?', '', s)
     return ' '.join(s.split())
@@ -156,6 +166,8 @@ RULES: list[tuple[re.Pattern, str]] = [
 
     # ── Credit card payments ─────────────────────────────────────────────────
     (re.compile(r'\bCREDIT CARD PAYMENT\b'),            'Credit Card Bill'),
+    (re.compile(r'\b(?:AMEX|AMERICAN EXPRESS)\b.*\b(?:PMT|PAYMENT|EPAYMENT|AUTOPAY)\b'), 'Credit Card Bill'),
+    (re.compile(r'\bAMEX EPAYMENT\b'),                  'Credit Card Bill'),
     (re.compile(r'\bCC PAYMENT\b'),                     'Credit Card Bill'),
     (re.compile(r'\bAUTO PAY\b.*\bCC\b'),               'Credit Card Bill'),
 
@@ -265,7 +277,11 @@ RULES: list[tuple[re.Pattern, str]] = [
     (re.compile(r'\bURBAN OUTFITTERS\b'),               'Shopping'),
     (re.compile(r'\bANTHROPOLOGIE\b'),                 'Shopping'),
     (re.compile(r'\bFREE PEOPLE\b'),                    'Shopping'),
-    (re.compile(r'\bEXPRESS\b'),                        'Shopping'),
+    # Express the clothing store, which leads its descriptor ("EXPRESS #123").
+    # Bare EXPRESS also caught AMERICAN EXPRESS card payments (as spending),
+    # Panda Express and QQ Express.
+    (re.compile(r'^EXPRESS\b'),                         'Shopping'),
+    (re.compile(r'\bPANDA EXPRESS\b'),                  'Dining'),
     (re.compile(r'\bFOREVER 21\b'),                     'Shopping'),
     (re.compile(r'\bLULULEMON\b'),                      'Shopping'),
     (re.compile(r'\bATHLETA\b'),                        'Shopping'),
@@ -550,7 +566,11 @@ RULES: list[tuple[re.Pattern, str]] = [
     (re.compile(r'\bCLINIC\b'),                         'Health'),
     (re.compile(r'\bMEDICAL\b'),                        'Health'),
     (re.compile(r'\bHEALTH\b'),                         'Health'),
-    (re.compile(r'\bINSURANCE\b'),                      'Health'),
+    # Insurance by kind, not one bucket: GEICO and Lemonade aren't Health.
+    # Health insurance is caught by HEALTH above; an insurer not named here
+    # goes to the model and Review rather than being guessed.
+    (re.compile(r'\b(?:GEICO|PROGRESSIVE|STATE FARM|ALLSTATE|LIBERTY MUTUAL)\b'), 'Transport'),
+    (re.compile(r'\bLEMONADE\b'),                       'Housing'),
 
     # ── Entertainment ────────────────────────────────────────────────────────
     (re.compile(r'\bAMC\b'),                            'Entertainment'),

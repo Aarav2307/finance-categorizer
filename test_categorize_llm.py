@@ -354,3 +354,22 @@ def test_a_wire_fee_is_spending_not_a_transfer(desc):
 
 def test_the_wire_itself_is_still_a_transfer():
     assert categorize.match_rules("Web Branch:WIRE TRANSFER") == "Transfers"
+
+
+# Rules the text cleanup used to make unmatchable, or that were too broad.
+@pytest.mark.parametrize("desc,expected", [
+    ("ACH DEP ACME CORP PAYROLL", "Income"),           # "ACH" was stripped first
+    ("ACH TRANSFER TO SAVINGS", "Transfers"),
+    ("APPLE TV", "Subscriptions"),                     # "TV" was taken for a state
+    ("GEICO AUTO INSURANCE", "Transport"),             # was Health
+    ("Lemonade Insurance Compan New York NY", "Housing"),
+    ("STUDENT HEALTH INSURANCE MADISON WI", "Health"),
+    ("AMERICAN EXPRESS ACH PMT", "Credit Card Bill"),  # was Shopping: a payment as spending
+    ("AMEX EPAYMENT ACH PMT", "Credit Card Bill"),
+    ("EXPRESS #1234 MADISON WI", "Shopping"),          # the clothing store still is
+    ("PANDA EXPRESS #1234", "Dining"),
+    ("QQ EXPRESS. MADISON WI", None),
+    ("STARBUCKS WI", "Dining"),                        # real states still stripped
+])
+def test_built_in_rules_match_what_they_name(desc, expected):
+    assert categorize.match_rules(desc) == expected
