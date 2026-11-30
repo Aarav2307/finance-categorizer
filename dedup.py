@@ -25,8 +25,8 @@ is much cleaner:
 
     same payment, two banks   'UWMSNBURSAROFFC -6082659738'
                               'UWMSNBURSAROFFC WEB ID: MSNE00000'  → 16 chars
-    two different people      'ZELLE Riya Kapoor'
-                              'ZELLE Avery CHA'                   →  6 chars
+    two different people      'ZELLE RIYA KAPOO'
+                              'ZELLE AVERY CHA'                   →  6 chars
 
 Nothing here deletes anything. Duplicates are reported so the user decides —
 silently dropping a row the user believes they uploaded is a worse failure than

@@ -206,8 +206,8 @@ def _one(name, memo):
 
 def test_a_name_cut_at_32_characters_is_rejoined_without_a_space():
     """Seen in a real Chase download: the cut falls mid-number and mid-word."""
-    assert _one("UWMSNBURSAROFFC  6082659738 0006", "000000      WEB ID: MSNE00000") == \
-        "UWMSNBURSAROFFC 6082659738 0000000000 WEB ID: MSNE00000"
+    assert _one("UWMSNBURSAROFFC  6082659738 0001", "234567      WEB ID: MSNE000000") == \
+        "UWMSNBURSAROFFC 6082659738 0001234567 WEB ID: MSNE000000"
     assert _one("BOOK TRANSFER CREDIT B/O: INDUSI", "ND BANK LIMITED") == \
         "BOOK TRANSFER CREDIT B/O: INDUSIND BANK LIMITED"
 

@@ -72,7 +72,7 @@ def test_a_coach_handbag_is_not_a_coach_bus():
 
 def test_a_zelle_with_no_usable_name_is_not_pinned_on_a_contact():
     assert clean_description("Web Branch:Zelle A 800-533-6773") == "Zelle"
-    assert clean_description("Web Branch:Zelle Nikhil Sharma 800-533-6773") == "Zelle — Nikhil Sharma"
+    assert clean_description("Web Branch:Zelle NIKHIL SHARM 800-533-6773") == "Zelle — Nikhil Sharma"
 
 
 # ── Bad input is a clear 4xx, not a 500 ───────────────────────────────────────

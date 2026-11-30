@@ -186,13 +186,13 @@ def test_atm_withdrawals_are_one_merchant():
 # ── Zelle and Venmo patterns ──────────────────────────────────────────────────
 
 def test_zelle_middle_initial_stripped():
-    assert clean_description("Web Branch:Zelle Nikhil Sharma 800-533-6773") == "Zelle — Nikhil Sharma"
+    assert clean_description("Web Branch:Zelle NIKHIL A SHA 800-533-6773") == "Zelle — Nikhil Sharma"
 
 def test_zelle_phone_stripped_resolves_to_contact():
-    assert clean_description("Web Branch:Zelle Nikhil Sharma 800-533-6773") == "Zelle — Nikhil Sharma"
+    assert clean_description("Web Branch:Zelle NIKHIL SHARM 800-533-6773") == "Zelle — Nikhil Sharma"
 
 def test_zelle_full_name_with_phone():
-    assert clean_description("Web Branch:Zelle Nikhil Sharma 800-533-6773") == "Zelle — Nikhil Sharma"
+    assert clean_description("Web Branch:Zelle NIKHIL SHARMA 800-533-6773") == "Zelle — Nikhil Sharma"
 
 def test_zelle_middle_initial_single_name():
     assert clean_description("Web Branch:Zelle Dev A S 800-533-6773") == "Zelle — Dev"
@@ -207,7 +207,7 @@ def test_zelle_truncated_single_name():
     assert clean_description("Web Branch:Zelle Dev Se 800-533-6773") == "Zelle — Dev"
 
 def test_zelle_full_two_word_name():
-    assert clean_description("Web Branch:Zelle Sam Okafor 800-533-6773") == "Zelle — Sam Okafor"
+    assert clean_description("Web Branch:Zelle Maya Ortiz 800-533-6773") == "Zelle — Maya Ortiz"
 
 def test_zelle_unknown_person_fallback():
     assert clean_description("Web Branch:Zelle Unknown Person 800-533-6773") == "Zelle — Unknown Person"
@@ -249,13 +249,13 @@ def test_venmo_phone_number():
 # ── Card Purchase extraction ──────────────────────────────────────────────────
 
 def test_card_purchase_madistan():
-    assert clean_description("Card Purchase 09/27 Tst Madistan Madison Wi Card 0000") == "Madistan"
+    assert clean_description("Card Purchase 09/27 Tst Madistan Madison Wi Card 1234") == "Madistan"
 
 def test_card_purchase_mooyah():
-    assert clean_description("Card Purchase 10/11 Mooyah 238 Madison Wi Card 0000") == "Mooyah"
+    assert clean_description("Card Purchase 10/11 Mooyah 238 Madison Wi Card 1234") == "Mooyah"
 
 def test_card_purchase_chipotle():
-    assert clean_description("Card Purchase 10/18 Chipotle 0312 Madison Wi Card 0000") == "Chipotle"
+    assert clean_description("Card Purchase 10/18 Chipotle 0312 Madison Wi Card 1234") == "Chipotle"
 
 
 def test_card_posting_reference_is_not_part_of_the_merchant():
@@ -305,9 +305,9 @@ def test_a_trailing_city_and_state_is_stripped(raw, key):
 
 
 @pytest.mark.parametrize("pdf,qfx", [
-    ("Card Purchase 09/30 Uw Gordon Dining Madison WI Card 0000", "UW GORDON DINING MADISON WI"),
-    ("Card Purchase 10/03 Uw Rhetas Dining Madison WI Card 0000", "UW RHETAS DINING MADISON WI"),
-    ("Card Purchase 10/03 Uw Madison Wisc Union Madison WI Card 0000", "UW MADISON WISC UNION MADISON WI"),
+    ("Card Purchase 09/30 Uw Gordon Dining Madison WI Card 1234", "UW GORDON DINING MADISON WI"),
+    ("Card Purchase 10/03 Uw Rhetas Dining Madison WI Card 1234", "UW RHETAS DINING MADISON WI"),
+    ("Card Purchase 10/03 Uw Madison Wisc Union Madison WI Card 1234", "UW MADISON WISC UNION MADISON WI"),
 ])
 def test_one_place_is_one_merchant_whichever_export_it_came_from(pdf, qfx):
     assert merchant_key(pdf) == merchant_key(qfx)

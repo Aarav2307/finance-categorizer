@@ -27,7 +27,7 @@ def test_ordinary_debit_purchase_is_not_a_payment():
 
 
 def test_zelle_is_not_a_payment():
-    assert not is_cc_payment("Web Branch:Zelle Riya Kapoor 800-533-6773", "bank", -10.0)
+    assert not is_cc_payment("Web Branch:Zelle Riya Kapoo 800-533-6773", "bank", -10.0)
 
 
 def test_existing_issuers_still_match():

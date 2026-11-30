@@ -12,7 +12,7 @@ Raw descriptions are never modified.
 
 They used to be different, and the cache used the weaker one. A single Chipotle
 was six separate cache keys — "CHIPOTLE 0312MADISON", "CARD PURCHASE 10/18
-CHIPOTLE 0312 MADISON WI Card 0000", and four more — so correcting it fixed one
+CHIPOTLE 0312 MADISON WI CARD 1234", and four more — so correcting it fixed one
 of six and the rest kept going back to the model. Across the real data, 37
 merchants were split this way and 15 ended up filed under conflicting
 categories. Deriving the key from the same resolution as the display name means
@@ -24,6 +24,9 @@ nothing there to identify.
 """
 
 import re
+from pathlib import Path
+
+from store import read_json
 
 KNOWN_MERCHANTS: dict[str, str] = {
     "CANTEEN":        "Canteen Vending",
@@ -82,24 +85,11 @@ KNOWN_MERCHANTS: dict[str, str] = {
 # Sorted longest-first so the most specific key wins when multiple match.
 _KNOWN_KEYS = sorted(KNOWN_MERCHANTS, key=len, reverse=True)
 
-KNOWN_ZELLE_CONTACTS = [
-    "Avery",
-    "Jordan Lee",
-    "Sam Okafor",
-    "Cxc",
-    "Dev",
-    "Maya Ortiz",
-    "Riya Kapoor",
-    "Sam",
-    "Nikhil Sharma",
-    "Maya",
-    "Taylor Reed",
-    "Riya Kapoor",
-    "Jordan",
-    "Sam Okafor",
-    "Avery",
-    "Taylor",
-]
+# People you Zelle, so a name the bank truncated ("RIYA KAPOO") resolves to
+# the full one. Real names, so they live in zelle_contacts.json (gitignored,
+# a JSON list of strings) rather than in the code. Missing file: no contacts.
+_ZELLE_CONTACTS_PATH = Path(__file__).parent / "zelle_contacts.json"
+KNOWN_ZELLE_CONTACTS: list[str] = read_json(_ZELLE_CONTACTS_PATH, [])
 
 US_STATES = (
     'AL|AK|AZ|AR|CA|CO|CT|DE|DC|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|'
@@ -295,7 +285,7 @@ def clean_description(raw: str) -> str:
     # a store number like "Subway 39688" is caught but a street number is not.
     s = re.sub(r'\s+\d{4,}\s*$', '', s)
     # ACH trailing metadata and account numbers, signed or not:
-    # "Uwmsnbursaroffc 6082659738 0000000000 Web ID: MSNE00000".
+    # "Uwmsnbursaroffc 6082659738 0001234567 Web ID: Msne000000".
     s = re.sub(r'\s*WEB\s*ID\s*:.*$', '', s, flags=re.I)
     s = re.sub(r'(?:\s*-?\d{6,})+\s*$', '', s)
     s = re.sub(r'\s*#[A-Za-z]+\s*$', '', s)            # "#MADISON"

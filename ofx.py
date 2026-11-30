@@ -106,7 +106,7 @@ def _amount(raw: Optional[str]) -> Optional[float]:
 # OFX 1.x caps NAME at 32 characters. Chase fills it to the limit and carries
 # the rest into MEMO, cutting wherever character 32 falls — mid-word too:
 #     NAME 'BOOK TRANSFER CREDIT B/O: INDUSI'   MEMO 'ND BANK LIMITED MUMBAI MH INDIA'
-#     NAME 'UWMSNBURSAROFFC  6082659738 0006'   MEMO '000000      WEB ID: MSNE00000'
+#     NAME 'UWMSNBURSAROFFC  6082659738 0001'   MEMO '234567      WEB ID: MSNE000000'
 _NAME_LIMIT = 32
 # Chase card purchases end MEMO with the purchase date ('10/21'). The PDF
 # prints it *before* the merchant, where clean.py already removes it; at the
@@ -120,7 +120,7 @@ def _description(block: str) -> Optional[str]:
         memo = _TRAILING_DATE_RE.sub('', memo)
     if name and memo and memo.upper() not in name.upper():
         # A full-length NAME was cut off, so MEMO continues it directly —
-        # joining with a space would split '0000000000' into '0006 000000'.
+        # joining with a space would split '0001234567' into '0006 234567'.
         # (Occasionally the cut fell between words — 'CHARLOTTE' + 'NC' — and
         # this glues them; that costs a display space, never a cache key.)
         joined = name + memo if len(name) == _NAME_LIMIT else f"{name} {memo}"

@@ -8,7 +8,7 @@ import { chromium } from 'playwright'
 //   FC_TOKEN=$(./venv/bin/python -c "import main; print(main.create_token('snap@test.com'))")
 const TOKEN = process.env.FC_TOKEN
 if (!TOKEN) { console.error('Set FC_TOKEN first — see scripts/README.md'); process.exit(1) }
-const USER  = JSON.stringify({ email: 'snap@test.com', first_name: 'Aarav', last_name: 'Agarwal' })
+const USER  = JSON.stringify({ email: 'snap@test.com', first_name: 'Test', last_name: 'User' })
 
 function auditFn() {
   const parse = c => {

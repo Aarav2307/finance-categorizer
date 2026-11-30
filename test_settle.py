@@ -53,7 +53,7 @@ def test_large_outlier_is_a_transfer_not_a_split():
 def test_single_large_payment_is_not_its_own_normal():
     """With one data point the median IS that amount, so it would declare
     itself normal. A lone $701 payment must not pass as bill splitting."""
-    txns = [_z("01/27/2026", -701.11, "Jordan Lee")]
+    txns = [_z("01/27/2026", -701.11, "Sam Okafor")]
     c = settle.classify(txns)
     assert list(c.values())[0]["kind"] == "transfer"
 
@@ -236,8 +236,8 @@ def test_venmo_is_spending_and_a_cashout_nets_against_it():
     from categorize import match_rules
     out = {"date": "04/20/2026", "amount": -13.0, "description": "ACH:VENMO -PAYMENT",
            "category": match_rules("ACH:VENMO -PAYMENT")}
-    card = {"date": "09/28/2026", "amount": -6.18, "description": "VENMO *Jordan Lee Visa Direct NY",
-            "category": match_rules("VENMO *Jordan Lee Visa Direct NY")}
+    card = {"date": "09/28/2026", "amount": -6.18, "description": "VENMO *Sam Tran Visa Direct NY",
+            "category": match_rules("VENMO *Sam Tran Visa Direct NY")}
     back = {"date": "02/20/2026", "amount": 8.05, "description": "ACH:VENMO -CASHOUT",
             "category": match_rules("ACH:VENMO -CASHOUT")}
     s = settle.summarize([out, card, back])

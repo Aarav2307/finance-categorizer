@@ -374,7 +374,7 @@ export default function TransactionTable({ transactions, onCorrect, uploadLabel,
   // Names without a stored alias get resolved algorithmically
   const needsAlgo = rawZelleNames.filter(n => !normalizedAliases[n])
 
-  // Pass 1: prefix dedup — "Maya Ortiz" → "Maya Ortiz"
+  // Pass 1: prefix dedup — "Jordan" → "Jordan Lee"
   const afterPrefix = Object.fromEntries(
     needsAlgo.map(name => {
       const longer = needsAlgo.find(
@@ -384,7 +384,7 @@ export default function TransactionTable({ transactions, onCorrect, uploadLabel,
     })
   )
 
-  // Pass 2: first+last dedup — "Nikhil Sharma" + "Nikhil Sharma" → "Nikhil Sharma"
+  // Pass 2: first+last dedup — "Nikhil A Sharma" + "Nikhil Sharma" → "Nikhil Sharma"
   const prefixResolved = [...new Set(Object.values(afterPrefix))]
   function firstLastKey(name) {
     const p = name.trim().split(/\s+/)

@@ -22,7 +22,7 @@ from clean import clean_description, merchant_key
 
 @pytest.mark.parametrize("descriptors", [
     pytest.param([
-        "Card Purchase 10/18 Chipotle 0312 Madison WI Card 0000",
+        "Card Purchase 10/18 Chipotle 0312 Madison WI Card 1234",
         "CHIPOTLE 0312MADISON",
         "CHIPOTLE 0312 MADISON",
         "TST* CHIPOTLE",
@@ -31,16 +31,16 @@ from clean import clean_description, merchant_key
         "AplPay CPI*CANTEEN VFITCHBURG",
         "CTLP*CANTEEN VENDING",
         "CPI CANTEEN VENDING MADIS800-628-8363",
-        "Card Purchase 10/04 Ctlp*Canteen Vending S Charlotte NC Card 0000",
+        "Card Purchase 10/04 Ctlp*Canteen Vending S Charlotte NC Card 1234",
     ], id="canteen-vending"),
     pytest.param([
         "PINKUS MARKET",
         "PINKUS MARKETMADISON",
-        "Card Purchase 10/30 Pinkus Market Madison WI Card 0000",
+        "Card Purchase 10/30 Pinkus Market Madison WI Card 1234",
     ], id="pinkus"),
     pytest.param([
         "ACH:UWMSNBURSAROFFC -6082659738",
-        "Uwmsnbursaroffc 6082659738 0000000000 Web ID: MSNE00000",
+        "Uwmsnbursaroffc 6082659738 0001234567 Web ID: Msne000000",
     ], id="bursar"),
 ])
 def test_every_variant_of_one_merchant_shares_a_key(descriptors):
@@ -51,7 +51,7 @@ def test_every_variant_of_one_merchant_shares_a_key(descriptors):
 def test_the_key_matches_what_the_user_is_shown():
     """The whole point: what you see is what gets remembered. If these drift
     apart, correcting the merchant on screen writes a key for something else."""
-    for d in ["Card Purchase 10/18 Chipotle 0312 Madison WI Card 0000",
+    for d in ["Card Purchase 10/18 Chipotle 0312 Madison WI Card 1234",
               "AplPay RAISING CANESMADISON",
               "Web Branch:Zelle Avery Cha 800-533-6773"]:
         assert merchant_key(d) == clean_description(d).upper()
@@ -90,7 +90,7 @@ def test_amazon_prime_is_a_subscription_not_a_shopping_trip():
 
 def test_different_people_paid_over_zelle_stay_different():
     a = merchant_key("Web Branch:Zelle Avery Cha 800-533-6773")
-    b = merchant_key("Web Branch:Zelle Nikhil Sharma 800-533-6773")
+    b = merchant_key("Web Branch:Zelle Nikhil Sharm 800-533-6773")
     assert a != b and a and b
 
 
@@ -133,9 +133,9 @@ def test_dedup_still_tells_two_merchants_apart():
     transaction" and must not inherit that. Two different merchants at the same
     date and amount are two transactions."""
     import dedup
-    a = {"description": "Card Purchase 10/18 Chipotle 0312 Madison WI Card 0000",
+    a = {"description": "Card Purchase 10/18 Chipotle 0312 Madison WI Card 1234",
          "amount": -12.0, "date": "10/18/2025"}
-    b = {"description": "Card Purchase 10/18 Taco Bell 3004063 Madison WI Card 0000",
+    b = {"description": "Card Purchase 10/18 Taco Bell 3004063 Madison WI Card 1234",
          "amount": -12.0, "date": "10/18/2025"}
     assert not dedup.same_transaction(a, b)
 

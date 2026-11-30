@@ -41,13 +41,13 @@ _ASTERISK_RE = re.compile(r'\s*\*\s*')
 _SLASH_SUFFIX_RE = re.compile(r'/.*$')
 
 _STORE_NUM_RE    = re.compile(r'\s*#\d+')
-# ACH trailing metadata: "... 0000000000 Web ID: MSNE00000". Stripped before the
+# ACH trailing metadata: "... 0001234567 Web ID: Msne000000". Stripped before the
 # trailing-number rule, which is anchored to end-of-string and would otherwise
 # never fire on descriptors carrying it.
 _ACH_META_RE = re.compile(r'\s*WEB\s*ID:.*$', re.I)
 
 # One or more trailing account/transaction numbers, each optionally signed.
-# Repeating: the bursar writes "UWMSNBURSAROFFC 6082659738 000000000" on one
+# Repeating: the bursar writes "UWMSNBURSAROFFC 6082659738 000123456" on one
 # statement and "-6082659738" on another; stripping a single unsigned group left
 # those as two merchants splitting the same $48k of tuition.
 _TRAILING_NUM_RE = re.compile(r'(?:\s+-?\d{6,})+\s*$')

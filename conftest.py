@@ -55,6 +55,13 @@ def isolate_user_data(request, monkeypatch, tmp_path):
         if hasattr(main, name):
             monkeypatch.setattr(main, name, tmp_path / f"{name.lower()}.json", raising=False)
 
+    # Made-up Zelle contacts: the real list is in gitignored zelle_contacts.json,
+    # and tests must pass the same on a fresh clone that has no such file.
+    import clean
+    monkeypatch.setattr(clean, "KNOWN_ZELLE_CONTACTS", [
+        "Avery", "Dev", "Jordan Lee", "Maya Ortiz", "Nikhil Sharma", "Riya Kapoor", "Sam Okafor",
+    ])
+
     # No learned statement formats unless a test writes one here.
     monkeypatch.setattr(main, "LEARNED_FORMATS_DIR", tmp_path / "learned_formats", raising=False)
 

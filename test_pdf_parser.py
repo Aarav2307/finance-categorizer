@@ -165,21 +165,21 @@ if ok:
 CHASE_TEXT = """\
 DATE DESCRIPTION AMOUNT BALANCE
 Beginning Balance  $74.24
-09/26 Card Purchase 09/26 Raising Canes 0601 Madison WI Card 0000  -12.97  61.27
-09/29 Card Purchase 09/27 Tst*Madistan Madison WI Card 0000  -14.49  46.78
-10/01 Card Purchase 09/30 Uw Gordon Dining Madison WI Card 0000  -1.89  44.89
-10/01 Card Purchase 10/01 Ianspizza.Com 178-15833699 WI Card 0000  -14.00  30.89
+09/26 Card Purchase 09/26 Raising Canes 0601 Madison WI Card 1234  -12.97  61.27
+09/29 Card Purchase 09/27 Tst*Madistan Madison WI Card 1234  -14.49  46.78
+10/01 Card Purchase 09/30 Uw Gordon Dining Madison WI Card 1234  -1.89  44.89
+10/01 Card Purchase 10/01 Ianspizza.Com 178-15833699 WI Card 1234  -14.00  30.89
 10/06 Book Transfer Credit B/O: Indusind Bank  9,570.00  9,600.89
-10/06 Card Purchase 10/03 Uw Madison Wisc Union Madison WI Card 0000  -4.85  9,596.04
+10/06 Card Purchase 10/03 Uw Madison Wisc Union Madison WI Card 1234  -4.85  9,596.04
 10/06 International Incoming Wire Fee  -15.00  9,575.61
 10/07 $125 For New Checking  125.00  9,700.61
-10/14 Card Purchase 10/11 Mooyah 238 Madison WI Card 0000  -4.46  9,711.15
-10/14 Uwmsnbursaroffc 6082659738 0000000000 Web ID: MSNE00000  -9,558.49  152.66
-10/20 Card Purchase 10/18 Chipotle 0312 Madison WI Card 0000  -13.87  138.79
-10/20 Card Purchase 10/20 Ianspizza.Com 178-15833699 WI Card 0000  -6.50  128.04
-10/20 Card Purchase 10/20 Ianspizza.Com 178-15833699 WI Card 0000  -5.50  122.54
-10/21 Card Purchase 10/20 Cpi*Canteen Vending M 800-628-8363 WI Card 0000  -2.50  120.04
-10/22 Card Purchase 10/21 Raising Canes 0601 Madison WI Card 0000  -11.65  108.39
+10/14 Card Purchase 10/11 Mooyah 238 Madison WI Card 1234  -4.46  9,711.15
+10/14 Uwmsnbursaroffc 6082659738 0001234567 Web ID: Msne000000  -9,558.49  152.66
+10/20 Card Purchase 10/18 Chipotle 0312 Madison WI Card 1234  -13.87  138.79
+10/20 Card Purchase 10/20 Ianspizza.Com 178-15833699 WI Card 1234  -6.50  128.04
+10/20 Card Purchase 10/20 Ianspizza.Com 178-15833699 WI Card 1234  -5.50  122.54
+10/21 Card Purchase 10/20 Cpi*Canteen Vending M 800-628-8363 WI Card 1234  -2.50  120.04
+10/22 Card Purchase 10/21 Raising Canes 0601 Madison WI Card 1234  -11.65  108.39
 Ending Balance  $108.39
 """
 
@@ -254,7 +254,7 @@ _CLEAN_STATEMENT = """REWARDS CHECKING
 Date_Activity Amount Balance
 04/30 Balance Forward -------------------------------------------- > 146.64
 05/01 DEBITCARD 7884:PURCHASE MADISON WI 5.26- 141.38
-05/02 Web Branch:Zelle Riya Kapoor 800-533-6773 10.22- 131.16
+05/02 Web Branch:Zelle Riya Kapoo 800-533-6773 10.22- 131.16
 05/03 Web Branch:Zelle Taylor Reed 800-533-6773 8.00 139.16
 """
 
@@ -515,7 +515,7 @@ def test_a_chase_page_break_marker_does_not_eat_the_next_row():
     missing from a statement whose other 18 rows were fine."""
     txns, warnings = _parse_text_statement(
         "10/20 Balance Forward ----> 134.54\n"
-        "*end*transac1tion detail0/20 Card Purchase 10/20 Ianspizza.Com WI Card 0000 -6.50 128.04\n"
+        "*end*transac1tion detail0/20 Card Purchase 10/20 Ianspizza.Com WI Card 1234 -6.50 128.04\n"
     )
     assert len(txns) == 1
     assert txns[0]["amount"] == -6.50

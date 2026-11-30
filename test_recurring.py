@@ -415,14 +415,14 @@ def test_chase_card_purchase_prefix_does_not_eat_the_merchant():
     Market'. The slash rule used to cut there, collapsing unrelated rows into
     date buckets like 'CARD PURCHASE 11' — a restaurant, a vending machine and
     a grocery filed as one merchant."""
-    k = normalize_merchant("Card Purchase 11/14 Pinkus Market Madison WI Card 0000")
+    k = normalize_merchant("Card Purchase 11/14 Pinkus Market Madison WI Card 1234")
     assert "PINKUS MARKET" in k
     assert not k.startswith("CARD PURCHASE")
 
 
 def test_the_same_chase_merchant_on_different_days_is_one_merchant():
-    a = normalize_merchant("Card Purchase 11/14 Pinkus Market Madison WI Card 0000")
-    b = normalize_merchant("Card Purchase 10/30 Pinkus Market Madison WI Card 0000")
+    a = normalize_merchant("Card Purchase 11/14 Pinkus Market Madison WI Card 1234")
+    b = normalize_merchant("Card Purchase 10/30 Pinkus Market Madison WI Card 1234")
     assert a == b
 
 
@@ -432,9 +432,9 @@ def test_ach_descriptors_do_not_keep_a_leading_colon():
 
 def test_tuition_paid_under_two_descriptors_is_one_merchant():
     """$48,297 of tuition was split across two identities: one statement writes
-    '-6082659738', another '6082659738 0000000000 Web ID: MSNE00000'."""
+    '-6082659738', another '6082659738 0001234567 Web ID: Msne000000'."""
     a = normalize_merchant("ACH:UWMSNBURSAROFFC -6082659738")
-    b = normalize_merchant("Uwmsnbursaroffc 6082659738 0000000000 Web ID: MSNE00000")
+    b = normalize_merchant("Uwmsnbursaroffc 6082659738 0001234567 Web ID: Msne000000")
     assert a == b == "UWMSNBURSAROFFC"
 
 

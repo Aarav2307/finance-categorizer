@@ -39,14 +39,14 @@ def test_different_days_bucket_apart():
 def test_same_payment_across_two_bank_formats():
     """The real case: one tuition ACH printed differently by two banks."""
     a = _t("09/05/2025", -9558.49, "ACH:UWMSNBURSAROFFC -6082659738")
-    b = _t("2025-09-05", -9558.49, "Uwmsnbursaroffc 6082659738 0000000000 Web ID: MSNE00000")
+    b = _t("2025-09-05", -9558.49, "Uwmsnbursaroffc 6082659738 0001234567 Web ID: Msne00000")
     assert same_transaction(a, b)
 
 
 def test_two_people_same_amount_same_day_are_distinct():
     """Bill-splitting means identical amounts on one day are normal. Merging
     these would delete real transactions."""
-    a = _t("03/01/2026", -10.0, "Web Branch:Zelle Riya Kapoor 800-533-6773")
+    a = _t("03/01/2026", -10.0, "Web Branch:Zelle Riya Kapoo 800-533-6773")
     b = _t("03/01/2026", -10.0, "Web Branch:Zelle Avery Cha 800-533-6773")
     assert not same_transaction(a, b)
 
