@@ -161,6 +161,7 @@ BASELINE: dict[str, tuple[int, float, float]] = {
     "UWCU CC/UWCU CC July 2026.pdf":         (4,   98.19,   98.19),
     # Pinned 2026-11-29; reconciles on net change, purchases and payments.
     "UWCU CC/UWCU CC Aug 2026.pdf":          (9,   1909.10, 0),
+    "UWCU CC/UWCU CC Sept 2026.pdf":         (79,  1135.20, 2629.46),
 
     "Wells Fargo/Sample Statement.pdf":      (22,  1181.88, 1291.34),
 }
@@ -304,11 +305,11 @@ def test_history_totals_are_stable():
     # the product while this test stayed green.
     summary = settle.summarize(txns, main.load_settle_overrides())
 
-    # Re-pinned 2026-11-29 after adding Aug–Oct 2026 (bank and card), each
-    # reconciled against its statement, plus the two rows the sub-dollar
-    # balance fix recovered in October.
-    assert len(txns) == 1062, f"transaction count moved to {len(txns)}"
-    assert summary["true_spending"] == 85804.59, \
+    # Re-pinned 2026-11-29 after adding Aug–Oct 2026 (bank) and Aug–Sept 2026
+    # (card), each reconciled against its statement, plus the two rows the
+    # sub-dollar balance fix recovered in October.
+    assert len(txns) == 1141, f"transaction count moved to {len(txns)}"
+    assert summary["true_spending"] == 86919.19, \
         f"spending moved to {summary['true_spending']}"
     assert summary["true_income"] == 44616.68, \
         f"income moved to {summary['true_income']}"
