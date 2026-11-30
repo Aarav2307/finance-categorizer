@@ -19,7 +19,7 @@ An AI-powered personal finance tool that automatically categorizes bank transact
 - **Categorizer report** — which tier categorized what, how often the model was wrong (a floor, not a rate — only mistakes you caught are counted), and one-click rules that fix repeated mistakes. Your rules run ahead of the built-in table and ahead of any model guess the app remembered; a correction you saved for that merchant still beats them all
 - Monthly spending charts with category breakdown
 - Credit card billing cycle support (configurable per card)
-- Multi-account tracking
+- **Accounts** — each account's statements by month, what was spent through it, and which account pays which card. Card payments are filed as Credit Card Bill and left out of spending on both sides; a payment to a card that isn't an account here is called out, because nothing bought on that card is counted
 - Category correction that learns from your edits over time
 - Dashboard with month summary, upcoming charges, and recent transactions
 

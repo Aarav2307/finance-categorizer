@@ -165,7 +165,7 @@ def test_an_ofx_upload_is_saved_with_dates_signs_and_ids(monkeypatch):
     # No account type was sent; the file says it's a card, so the payment is
     # recognised as paying the card, not counted as income.
     assert {t["account_type"] for t in saved} == {"credit_card"}
-    assert saved[1]["category"] == "Transfers"
+    assert saved[1]["category"] == "Credit Card Bill"
 
 
 def test_an_unreadable_transaction_blocks_the_upload(monkeypatch):

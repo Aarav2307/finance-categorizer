@@ -1440,7 +1440,7 @@ def _categorize_content(content: bytes, filename: str, label: str, account_name:
         category = r["category"]
         auto_transfer = False
         if is_cc_payment(t["desc"], account_type, t["amount"]):
-            category = "Transfers"
+            category = "Credit Card Bill"
             auto_transfer = True
         txn = {
             "id": t["id"],
@@ -2365,6 +2365,91 @@ def save_zelle_aliases(payload: ZelleAliasPayload, _: str = Depends(require_auth
 def get_accounts(_: str = Depends(require_auth)):
     return {"accounts": load_accounts()}
 
+def _card_for_payment(desc: str, cards: list[dict]) -> str | None:
+    """The card account a bank-side card payment pays: the one whose name
+    starts with the payment's first word ("UWCU VISA PAYMENT" → "UWCU Credit
+    Card"). None when no card of yours matches."""
+    words = clean_description(desc).upper().split()
+    if not words:
+        return None
+    hits = [c["name"] for c in cards if c["name"].upper().split()[:1] == words[:1]]
+    return hits[0] if len(hits) == 1 else None
+
+
+@app.get("/accounts/overview")
+def accounts_overview(_: str = Depends(require_auth)):
+    """Each account with its statements by month, what was spent through it,
+    and which of your accounts pays which card. Card payments to a card that
+    isn't an account are listed separately: its purchases are missing from
+    every total."""
+    coverage = statements_coverage()
+    saved = {a["name"]: a for a in load_accounts()}
+    rows = _load_all_transactions()
+    _annotate_settle(rows, universe=rows)
+    cards = [a for a in saved.values() if a.get("type") == "credit_card"]
+
+    per: dict[str, dict] = {name: {"n": 0, "spent": 0.0, "cats": {}, "pays": {}, "paid_from": {}} for name in saved}
+    unmatched: dict[tuple, dict] = {}
+    for t in rows:
+        name = t.get("account_name")
+        if name not in per:
+            continue
+        p = per[name]
+        p["n"] += 1
+        spend, _income = settle.contribution(t)
+        if spend:
+            p["spent"] += spend
+            p["cats"][t["category"]] = p["cats"].get(t["category"], 0.0) + spend
+        # The bank side of a card payment: money leaving a bank account.
+        # Matched by the pattern, not the auto_transfer mark: a payment whose
+        # category came from a saved answer never gets the mark.
+        if saved[name].get("type") == "bank" and is_cc_payment(t.get("description", ""), "bank", float(t.get("amount", 0))):
+            amt = -float(t["amount"])
+            card = _card_for_payment(t.get("description", ""), cards)
+            if card:
+                for side, other in ((p["pays"], card), (per[card]["paid_from"], name)):
+                    e = side.setdefault(other, {"count": 0, "total": 0.0})
+                    e["count"] += 1
+                    e["total"] += amt
+            else:
+                issuer = (clean_description(t.get("description", "")).split() or ["A"])[0]
+                u = unmatched.setdefault((name, issuer), {"bank": name, "issuer": issuer,
+                                                          "suggested_name": f"{issuer} Credit Card",
+                                                          "count": 0, "total": 0.0, "payments": []})
+                u["count"] += 1
+                u["total"] += amt
+                u["payments"].append({"date": t.get("date"), "amount": round(amt, 2)})
+
+    def links(d):
+        return [{"account": k, "count": v["count"], "total": round(v["total"], 2)} for k, v in sorted(d.items())]
+
+    out = []
+    for a in coverage["accounts"]:
+        p = per.get(a["name"])
+        if p is None:
+            continue
+        s = saved[a["name"]]
+        out.append({
+            "name": a["name"], "type": a["type"], "in_use": a["in_use"],
+            "cycle_start_day": s.get("cycle_start_day"),
+            "first": a["first"], "last": a["last"], "missing": a["missing"],
+            "cells": [{"month": c["month"], "kind": c["kind"],
+                       "spending": round(sum((x.get("shade") or 0) for x in c["statements"]), 2),
+                       "statements": len(c["statements"])} for c in a["cells"]],
+            "statements": sum(len(c["statements"]) for c in a["cells"]),
+            "transactions": p["n"],
+            "spent": round(p["spent"], 2),
+            "top_categories": [{"category": k, "spent": round(v, 2)}
+                               for k, v in sorted(p["cats"].items(), key=lambda kv: -kv[1]) if v > 0][:4],
+            "pays": links(p["pays"]),
+            "paid_from": links(p["paid_from"]),
+        })
+    for u in unmatched.values():
+        u["total"] = round(u["total"], 2)
+        u["payments"].sort(key=lambda x: merchants.date_sort_key(x["date"] or ""))
+    return {"months": coverage["months"], "accounts": out, "unknown_cards": list(unmatched.values())}
+
+
 class AccountPayload(BaseModel):
     name: str
     type: str  # "bank" or "credit_card"
@@ -2624,7 +2709,7 @@ def apply_saved_categories(txns: list[dict], cache: dict, user_rules: list) -> N
 
 def apply_cc_payment_rule(txns: list[dict]) -> int:
     """
-    Re-classify credit-card payments as Transfers, at READ time.
+    Re-classify credit-card payments as Credit Card Bill, at READ time.
 
     Paying your card from your own checking account moves money between two
     accounts you own. It is not spending and not income — and the purchases it
@@ -2639,14 +2724,21 @@ def apply_cc_payment_rule(txns: list[dict]) -> int:
     improvement retroactively corrects history instead of only helping the next
     upload.
 
+    Credit Card Bill, not Transfers: both are left out of spending and income
+    alike, but this one says what the row is. They used to be filed as
+    Transfers, which disagreed with the Credit Card Bill a saved answer gave
+    the same merchant, so one card's payments sat in two categories. Rows
+    stored as Transfers by that older rule move over here; a row you
+    corrected by hand keeps your answer.
+
     Returns the number of rows reclassified.
     """
     fixed = 0
     for t in txns:
-        if t.get("category") in ("Transfers", "Credit Card Bill"):
+        if t.get("category") == "Credit Card Bill" or t.get("source") == "user_correction":
             continue
         if is_cc_payment(t.get("description", ""), t.get("account_type", ""), t.get("amount", 0)):
-            t["category"] = "Transfers"
+            t["category"] = "Credit Card Bill"
             t["auto_transfer"] = True
             # Detected by rule, not guessed — there is nothing here for the
             # user to confirm, so it must not sit in the review queue.

@@ -168,6 +168,12 @@ One bar on every page: Month, Statements, Merchants, Review (with a red count wh
 - **Undo toast:** ink, bottom centre, 8 seconds, for every confirm, change and "Confirm all as guessed".
 - **Empty state:** a green tick and "Nothing waiting.", then **Recently decided**: one line per merchant, the guess struck through → the category now, with Change.
 
+### Accounts (`AccountsView.jsx`)
+- **Notice first:** a bank account paying a card that isn't an account gets an amber dashed notice (with the payments listed) and an "Add <card>" button that opens the add form filled in.
+- **One row per account,** under an ink rule, hairlines between: who it is (type, billing day as an inline link, "Not in use since…" tag, which account pays which card, then Not in use / Remove as quiet links); a 15-month strip of squares on the Statements heat scale (white with a hairline: a statement with nothing spent; hatched: no activity; amber dashed: missing; grey dashed: due; a dash: before or after use); spent through it in red with its top categories as a thin bar and list.
+- **Adding:** name, a Bank account / Credit card segmented control, the billing day for a card, and a line saying what happens next. Remove confirms inline and says the statements are kept.
+- Phones stack the three parts.
+
 ### Buttons
 - **Primary:** ink fill, white text, `{rounded.md}`. **Upload statement** is the one red action.
 - **Secondary:** white with a hairline, ink text.

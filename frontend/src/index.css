@@ -2081,6 +2081,78 @@ select option { background: var(--bg-elevated); color: var(--text-primary); }
   .rv-toast { left: 1rem; right: 1rem; translate: none; justify-content: space-between; }
 }
 
+/* ── Accounts: what each account holds ────────────────────────────────────── */
+.ac-page { max-width: 1120px; margin: 0 auto; padding: 2rem 2.5rem 5rem; }
+.ac-top { display: flex; align-items: flex-end; justify-content: space-between; gap: 1.25rem; flex-wrap: wrap; }
+.ac-notice {
+  display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap;
+  margin-top: 1.4rem; padding: 0.9rem 1.1rem; color: var(--yellow);
+  background: rgba(var(--yellow-rgb), 0.06); border: 1.5px dashed var(--yellow); border-radius: var(--radius-lg);
+}
+.ac-notice p { max-width: 75ch; font-size: 0.9rem; }
+.ac-notice-btn { color: var(--yellow); border-color: var(--yellow); }
+.ac-notice-btn:hover:not(:disabled) { border-color: var(--yellow); background: rgba(var(--yellow-rgb), 0.06); }
+.ac-list { list-style: none; margin-top: 1.6rem; border-top: 1.5px solid var(--text-primary); }
+.ac-row { display: grid; grid-template-columns: 230px minmax(0, 1fr) 300px; gap: 1.75rem; padding: 1.4rem 0; border-bottom: 1px solid var(--border); }
+.ac-row.off .ac-sq.statement { opacity: 0.55; }
+.ac-name { font-size: 1.07rem; font-weight: 700; letter-spacing: -0.01em; }
+.ac-kind { margin-top: 0.1rem; font-size: 0.82rem; color: var(--text-secondary); }
+.ac-cycle { font-size: 0.82rem; color: var(--text-secondary); }
+.ac-cycle-edit { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin-top: 0.3rem; }
+.ac-cycle-edit input, .ac-day input { width: 4.2rem; height: 30px; padding: 0 0.5rem; font: inherit; border: 1px solid var(--border-hover); border-radius: var(--radius-md); background: var(--bg-surface); }
+.ac-tag { display: inline-block; margin-top: 0.5rem; font-size: 0.75rem; font-weight: 600; padding: 0.1rem 0.5rem; border-radius: var(--radius-pill); background: rgba(var(--ink-rgb), 0.06); color: var(--text-secondary); }
+.ac-links { display: flex; flex-direction: column; gap: 0.15rem; margin-top: 0.6rem; font-size: 0.82rem; color: var(--text-secondary); }
+.ac-links b { color: var(--text-primary); font-weight: 600; }
+.ac-acts { display: flex; gap: 0.9rem; margin-top: 0.75rem; }
+.ac-acts .cal-inline-link { font-size: 0.8rem; color: var(--text-secondary); }
+.ac-acts .ac-remove { color: var(--spend); }
+.ac-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin-top: 0.75rem; font-size: 0.82rem; color: var(--text-secondary); }
+.ac-confirm > span { flex-basis: 100%; }
+.ac-error { flex-basis: 100%; font-size: 0.8rem; color: var(--spend); }
+.ac-lbl { font-size: 0.78rem; color: var(--text-muted); }
+.ac-squares, .ac-mons { display: grid; grid-template-columns: repeat(15, minmax(0, 1fr)); gap: 4px; }
+.ac-squares { margin-top: 0.5rem; }
+.ac-sq { display: block; aspect-ratio: 1; max-height: 34px; border-radius: 4px; position: relative; }
+.ac-sq.statement { background: var(--bg-surface); box-shadow: inset 0 0 0 1px var(--border-hover); }
+.ac-sq.empty { background: repeating-linear-gradient(135deg, #ece9e9 0 3px, var(--bg-surface) 3px 6px); border: 1px solid var(--border); }
+.ac-sq.missing { background: rgba(var(--yellow-rgb), 0.07); border: 1.5px dashed var(--yellow); }
+.ac-sq.due, .ac-sq.none_issued { border: 1.5px dashed var(--border-hover); }
+.ac-sq.before::after, .ac-sq.closed::after { content: ''; position: absolute; left: 30%; right: 30%; top: 50%; height: 1px; background: var(--border-hover); }
+.ac-mons { margin-top: 0.25rem; font-size: 0.66rem; color: var(--text-muted); text-align: center; }
+.ac-last { margin-top: 0.6rem; font-size: 0.82rem; color: var(--text-secondary); }
+.ac-last b { color: var(--text-primary); font-weight: 600; }
+.ac-missing { color: var(--yellow); font-weight: 600; }
+.ac-amt { margin-top: 0.1rem; font-size: 1.4rem; font-weight: 700; letter-spacing: -0.02em; color: var(--spend); }
+.ac-amt small { font-size: 0.78rem; font-weight: 500; letter-spacing: 0; color: var(--text-muted); }
+.ac-bar { display: flex; height: 6px; margin-top: 0.6rem; border-radius: 3px; overflow: hidden; background: var(--border); }
+.ac-cats { margin-top: 0.5rem; display: grid; gap: 0.2rem; font-size: 0.8rem; }
+.ac-cats div { display: flex; justify-content: space-between; gap: 0.75rem; }
+.ac-cats dt { color: var(--text-secondary); }
+.ac-cats dt i { display: inline-block; width: 8px; height: 8px; margin-right: 0.4rem; border-radius: 2px; }
+.ac-cats dd { margin: 0; font-weight: 600; }
+.ac-add { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; margin-top: 1.6rem; padding: 1rem 1.1rem; background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--radius-lg); }
+.ac-input { width: 260px; max-width: 100%; height: 36px; padding: 0 0.65rem; font: inherit; font-size: 0.875rem; border: 1px solid var(--border-hover); border-radius: var(--radius-md); background: var(--bg-surface); }
+.ac-input:focus, .ac-day input:focus, .ac-cycle-edit input:focus { border-color: var(--text-primary); outline: none; }
+.ac-input::placeholder, .ac-day input::placeholder { color: var(--text-muted); }
+.ac-seg { display: inline-flex; border: 1px solid var(--border-hover); border-radius: var(--radius-pill); overflow: hidden; }
+.ac-seg label { position: relative; padding: 0.42rem 0.9rem; font-size: 0.82rem; cursor: pointer; }
+.ac-seg label.on { background: var(--accent); color: #fff; }
+.ac-seg input { position: absolute; opacity: 0; pointer-events: none; }
+.ac-seg label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: -3px; }
+.ac-day { display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.82rem; color: var(--text-secondary); }
+.ac-note { flex-basis: 100%; font-size: 0.8rem; color: var(--text-muted); }
+
+@media (max-width: 960px) {
+  .ac-row { grid-template-columns: 200px minmax(0, 1fr); }
+  .ac-spent { grid-column: 2; }
+}
+@media (max-width: 640px) {
+  .ac-page { padding: 1.25rem 1rem 4rem; }
+  .ac-row { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+  .ac-spent { grid-column: auto; }
+  .ac-input { width: 100%; }
+}
+
 /* ── App nav: one bar, every page ─────────────────────────────────────────── */
 .app-nav {
   position: sticky; top: 0; z-index: 40;

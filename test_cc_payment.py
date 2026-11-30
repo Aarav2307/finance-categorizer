@@ -61,7 +61,7 @@ def test_reclassifies_a_payment_the_llm_got_wrong():
         "amount": -2.50, "account_type": "bank", "category": "Subscriptions",
     }]
     assert apply_cc_payment_rule(txns) == 1
-    assert txns[0]["category"] == "Transfers"
+    assert txns[0]["category"] == "Credit Card Bill"
     assert txns[0]["auto_transfer"] is True
 
 
@@ -71,7 +71,7 @@ def test_reclassifies_the_card_side_too():
         "amount": 81.54, "account_type": "credit_card", "category": "Income",
     }]
     assert apply_cc_payment_rule(txns) == 1
-    assert txns[0]["category"] == "Transfers"
+    assert txns[0]["category"] == "Credit Card Bill"
 
 
 def test_leaves_real_spending_alone():
@@ -108,3 +108,19 @@ def test_both_sides_of_one_payment_end_up_excluded():
     assert all(t["category"] in excluded for t in txns)
     # And they cancel, so the pair contributes nothing to any total.
     assert round(sum(t["amount"] for t in txns), 2) == 0.0
+
+
+def test_payments_the_older_rule_filed_as_transfers_move_to_credit_card_bill():
+    """One card's payments used to sit in two categories: the saved answer
+    said Credit Card Bill, this rule said Transfers."""
+    txns = [{"description": "Web Branch:UWCU VISA PAYMENT XX-0000", "amount": -290.0,
+             "account_type": "bank", "category": "Transfers", "source": "auto"}]
+    assert apply_cc_payment_rule(txns) == 1
+    assert txns[0]["category"] == "Credit Card Bill"
+
+
+def test_a_payment_you_corrected_by_hand_keeps_your_answer():
+    txns = [{"description": "Web Branch:UWCU VISA PAYMENT XX-0000", "amount": -290.0,
+             "account_type": "bank", "category": "Transfers", "source": "user_correction"}]
+    assert apply_cc_payment_rule(txns) == 0
+    assert txns[0]["category"] == "Transfers"
