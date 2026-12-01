@@ -255,7 +255,7 @@ Date_Activity Amount Balance
 04/30 Balance Forward -------------------------------------------- > 146.64
 05/01 DEBITCARD 7884:PURCHASE MADISON WI 5.26- 141.38
 05/02 Web Branch:Zelle Riya Kapoo 800-533-6773 10.22- 131.16
-05/03 Web Branch:Zelle Taylor Reed 800-533-6773 8.00 139.16
+05/03 Web Branch:Zelle TAYLOR REED 800-533-6773 8.00 139.16
 """
 
 
@@ -286,7 +286,7 @@ def test_one_bad_line_does_not_cascade_past_its_immediate_neighbor():
     corrupted = _CLEAN_STATEMENT.replace("5.26- 141.38", "5.26- 999.00")
     _, warnings = _parse_text_statement(corrupted)
     flagged = {w["description"] for w in warnings}
-    assert "Web Branch:Zelle Taylor Reed 800-533-6773" not in flagged
+    assert "Web Branch:Zelle TAYLOR REED 800-533-6773" not in flagged
 
 
 def test_balance_forward_resets_the_chain_for_a_second_account_section():
