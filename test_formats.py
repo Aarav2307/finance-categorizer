@@ -242,7 +242,7 @@ from fastapi.testclient import TestClient as _TestClient
 
 def _client_and_auth():
     import main
-    from jose import jwt as _jwt
+    import jwt as _jwt
     from datetime import datetime as _dt, timedelta as _td, timezone as _tz
     token = _jwt.encode(
         {"sub": "gate@test.com", "exp": _dt.now(_tz.utc) + _td(days=1)},

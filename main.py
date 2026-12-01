@@ -14,7 +14,10 @@ import anyio
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from pydantic import BaseModel
 import bcrypt
-from jose import JWTError, jwt
+# PyJWT, not python-jose: jose pulled in ecdsa, which has an unfixable flaw,
+# and has had repeated key-confusion bugs. Same tokens, so no one is logged out.
+import jwt
+from jwt import InvalidTokenError as JWTError
 
 from categorize import (
     normalize, match_rules, match_user_rules, categorize as run_llm,
