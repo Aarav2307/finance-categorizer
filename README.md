@@ -2,7 +2,7 @@
 
 An AI-powered personal finance tool that automatically categorizes bank transactions, detects recurring subscriptions and price changes, untangles peer-to-peer reimbursements, and visualizes spending trends.
 
-**By default, transaction data never leaves your machine.** Categorization runs on a local llama3.2 model via Ollama. A cloud model (Claude) is available, but it is opt-in and must be enabled deliberately — see [Where your data goes](#where-your-data-goes).
+**By default, transaction data never leaves your machine.** Categorization runs on a local model (Qwen 2.5 7B) via Ollama. A cloud model (Claude) is available, but it is opt-in and must be enabled deliberately — see [Where your data goes](#where-your-data-goes).
 
 ## Features
 
@@ -28,7 +28,7 @@ An AI-powered personal finance tool that automatically categorizes bank transact
 
 - **Frontend:** React, Recharts, Framer Motion
 - **Backend:** Python, FastAPI
-- **AI:** llama3.2 via Ollama (local, default) — Claude optional
+- **AI:** Qwen 2.5 7B via Ollama (local, default) — Claude optional
 
 ## Where your data goes
 
@@ -39,13 +39,13 @@ transactions. Tier 3 only sees descriptions the first two tiers couldn't match.
 
 | Value | Behavior |
 |---|---|
-| `local` *(default)* | llama3.2 via Ollama, on this machine. Nothing leaves the device. |
+| `local` *(default)* | Qwen 2.5 7B via Ollama, on this machine. Nothing leaves the device. |
 | `anthropic` | Claude. **Sends transaction descriptions and amounts to the Anthropic API.** Requires `ANTHROPIC_API_KEY`. |
 | `none` | Skips tier 3. Unmatched transactions are marked `Other` and flagged for review. |
 
 Local results are deliberately capped below the review threshold, so every
 local-model guess lands in the **Review** queue and gets confirmed once — after
-which the cache answers for good. A 3B model reports high confidence even when
+which the cache answers for good. A small local model reports high confidence even when
 it's wrong, so its self-assessment isn't trusted.
 
 A guess is *remembered* as soon as it's made, marked provisional, so the same
@@ -65,7 +65,7 @@ statement.
 
 - Python 3.13+
 - Node.js 18+
-- [Ollama](https://ollama.com) with llama3.2 pulled (`ollama pull llama3.2`) — for the default local path
+- [Ollama](https://ollama.com) with Qwen 2.5 7B pulled (`ollama pull qwen2.5:7b`, 4.7 GB; any 16 GB Mac runs it) — for the default local path
 - **Optional, for scanned statements:** [Tesseract](https://github.com/tesseract-ocr/tesseract) and Poppler — a statement that's a scanned image rather than a native PDF has no text layer for `pdfplumber` to read, so it falls back to OCR. macOS: `brew install tesseract poppler`. Without these, a scanned PDF fails to parse with a clear error instead of silently returning nothing.
 
 ### Run locally
@@ -93,7 +93,7 @@ Visit `http://localhost:5173`
 
 ```bash
 LLM_PROVIDER=local          # local (default) | anthropic | none
-OLLAMA_MODEL=llama3.2
+OLLAMA_MODEL=qwen2.5:7b      # any Ollama model; llama3.2 is smaller and much less accurate
 OLLAMA_HOST=http://localhost:11434
 ANTHROPIC_API_KEY=...       # only needed when LLM_PROVIDER=anthropic
 ```

@@ -26,11 +26,16 @@ CONFIDENCE_THRESHOLD = 0.7
 # but must be turned on deliberately, because choosing it means transaction
 # descriptions leave the device.
 #
-#   LLM_PROVIDER=local      (default) llama3.2 via Ollama, on this machine
+#   LLM_PROVIDER=local      (default) Qwen 2.5 7B via Ollama, on this machine
 #   LLM_PROVIDER=anthropic  Claude — sends descriptions + amounts off-device
 #   LLM_PROVIDER=none       skip tier 3 entirely; unmatched rows need review
 LLM_PROVIDER    = os.environ.get("LLM_PROVIDER", "local").strip().lower()
-OLLAMA_MODEL    = os.environ.get("OLLAMA_MODEL", "llama3.2")
+# Qwen 2.5 7B, chosen on a benchmark of 116 real merchants the built-in rules
+# miss: 75% of rows right against llama3.2's 38%, and 3 charges called Income
+# against 11. Llama 3.1 8B scored 71%; Gemma 3 12B 74% at four times the time.
+# The category definitions in SYSTEM_PROMPT took it to 79%, 2 false Income.
+# Runs on a 16 GB Mac; a 4.7 GB download (`ollama pull qwen2.5:7b`).
+OLLAMA_MODEL    = os.environ.get("OLLAMA_MODEL", "qwen2.5:7b")
 OLLAMA_HOST     = os.environ.get("OLLAMA_HOST", "http://localhost:11434")
 ANTHROPIC_MODEL = os.environ.get("ANTHROPIC_MODEL", "claude-haiku-4-5")
 
@@ -630,6 +635,18 @@ ALLOWED = {
 SYSTEM_PROMPT = """You are a bank transaction categorization engine. Assign each transaction to exactly ONE category from this fixed list:
 
 Groceries, Dining, Transport, Shopping, Utilities, Housing, Health, Entertainment, Subscriptions, Income, Transfers, Education, Zelle, Credit Card Bill, Other
+
+Use these exact words. Never answer with a payment processor ("SQ *", "PP *", "PayPal") or any word not on the list.
+
+WHAT EACH CATEGORY MEANS:
+- Groceries: supermarkets and grocery stores ONLY. Not snacks, vending machines, cafes, ice cream or convenience food.
+- Dining: anywhere that sells prepared food or drink: restaurants, fast food, cafes, coffee, bars, ice cream, bakeries, food trucks, vending machines, snack shops, stadium or campus food, food delivery.
+- Transport: airlines, trains, buses, taxis and ride-share, fuel, parking, tolls, car registration.
+- Transfers: money moving between the person's own accounts or into cash, not earned or spent: ATM withdrawals and deposits, "Withdrawal", "Deposit", savings/checking transfers, brokerage and investment accounts (Fidelity, Vanguard, Schwab, Robinhood), Venmo/PayPal cash-outs.
+- Income: money EARNED: payroll, salary, direct deposit from an employer, interest, dividends. A positive amount alone is NOT income; refunds and transfers are not income.
+- Credit Card Bill: a payment made to a credit card account ("Payment Thank You", "card payment", "autopay").
+- Zelle: a Zelle payment to or from a person.
+- Other: only when nothing in the description suggests a category.
 
 IMPORTANT RULES:
 - Bank descriptions are truncated, abbreviated, and often include payment processor prefixes. Use your knowledge of common merchants to decode them.
