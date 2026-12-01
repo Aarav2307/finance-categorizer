@@ -83,6 +83,11 @@ KNOWN_MERCHANTS: dict[str, str] = {
     "SHEIN":          "Shein",
     "TEMU":           "Temu",
     "EBAY":           "eBay",
+    # Card statements print "BWW MADISON 413 678-514-4100 WI": the chain's
+    # abbreviation, then the city and store number. Read as is, the AI took it
+    # for Transport.
+    "BWW ":           "Buffalo Wild Wings",
+    "BUFFALO WILD WINGS": "Buffalo Wild Wings",
 }
 
 # Sorted longest-first so the most specific key wins when multiple match.

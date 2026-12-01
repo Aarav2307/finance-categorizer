@@ -323,8 +323,16 @@ def test_history_totals_are_stable():
     # exactly 89,348.23 / 44,501.02; the new rows move spending by −22.03
     # (Zelle paybacks exceeding what was sent) and income by +36.50 (two
     # Income rows), and are otherwise transfers between own accounts.
-    assert len(txns) == 1280, f"transaction count moved to {len(txns)}"
-    assert summary["true_spending"] == 89326.20, \
+    #
+    # Re-pinned 2026-11-30 after adding the first Chase credit card statement
+    # (Nov 2026, 57 rows), proven against its account summary: purchases
+    # $710.58, payments and credits $344.77, balance $0.00 → $365.81. The
+    # 1,280 earlier rows still total exactly 89,326.20 / 44,537.52; the card
+    # adds $599.21 of spending (purchases less $111.37 of refunds) and no
+    # income. Its $233.40 payment is Credit Card Bill on both sides, so it
+    # isn't counted twice.
+    assert len(txns) == 1337, f"transaction count moved to {len(txns)}"
+    assert summary["true_spending"] == 89925.41, \
         f"spending moved to {summary['true_spending']}"
     assert summary["true_income"] == 44537.52, \
         f"income moved to {summary['true_income']}"

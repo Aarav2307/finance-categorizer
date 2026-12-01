@@ -357,3 +357,8 @@ def test_chase_checking_descriptors(raw, name):
 def test_chase_savings_transfers_share_uwcus_names():
     assert merchant_key("11/10 Online Transfer To Sav ...1234 Transaction#: 1") == merchant_key("Web Branch:Tfr To Sv 0001")
     assert merchant_key("Online Transfer From Sav ...1234 Transaction#: 2") == merchant_key("Web Branch:Tfr From Sv 0001")
+
+
+def test_buffalo_wild_wings_abbreviation():
+    assert clean_description("BWW MADISON 413 678-514-4100 WI") == "Buffalo Wild Wings"
+    assert merchant_key("BWW MADISON 413 678-514-4100 WI") == merchant_key("BUFFALO WILD WINGS 0099 CHICAGO IL")
