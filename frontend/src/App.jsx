@@ -46,6 +46,9 @@ export default function App() {
   const [uploadId, setUploadId] = useState(null)
   const [uploadLabel, setUploadLabel] = useState('')
   const [loading, setLoading] = useState(false)
+  // An upload in progress. Shown on the Upload page itself, not as the
+  // full-screen skeleton, so the page and its file stay in view.
+  const [uploading, setUploading] = useState(false)
   const [error, setError] = useState(null)
   const [zelleAliases, setZelleAliases] = useState({})
   const [resultsFrom, setResultsFrom] = useState('upload')
@@ -220,7 +223,7 @@ export default function App() {
   async function handleUpload(file, label, accountName, accountType, force = false) {
     setUploadDraft({ file, label, accountName, accountType })
     if (force) setForceSaving(true)
-    else setLoading(true)
+    else setUploading(true)
     setError(null)
     try {
       const body = new FormData()
@@ -274,7 +277,7 @@ export default function App() {
       // The error replaces the blocked panel; the draft keeps the file for a retry.
       if (force) setBlockedUpload(null)
     } finally {
-      setLoading(false)
+      setUploading(false)
       setForceSaving(false)
     }
   }
@@ -572,7 +575,9 @@ export default function App() {
           }}
           onDismissBlocked={() => setBlockedUpload(null)}
           busy={forceSaving}
+          uploading={uploading}
           draft={uploadDraft}
+          onOpenStatements={() => navigate('history')}
         />
       </>
     )

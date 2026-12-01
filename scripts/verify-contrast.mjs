@@ -77,7 +77,7 @@ function auditFn() {
 const browser = await chromium.launch()
 const surfaces = [
   ['dashboard',    async p => { await p.waitForTimeout(1600) }],
-  ['upload',       async p => { await p.click('button.app-nav-upload'); await p.waitForSelector('.drop-zone'); await p.waitForTimeout(400) }],
+  ['upload',       async p => { await p.click('button.app-nav-upload'); await p.waitForSelector('.up-drop'); await p.waitForTimeout(600) }],
   ['history',      async p => { await p.click('button.app-nav-link:has-text("Statements")'); await p.waitForSelector('.st-grid'); await p.locator('button.st-cell.missing, button.st-cell').first().click(); await p.waitForTimeout(600) }],
   ['transactions', async p => { await p.click('button.app-nav-link:has-text("Statements")'); await p.waitForSelector('.st-grid'); await p.waitForTimeout(600); await p.locator('.st-list tr:has-text("Amex") button:has-text("Open")').first().click(); await p.waitForSelector('.results-page'); await p.waitForTimeout(1200) }],
   ['charts',       async p => { await p.click('button.app-nav-link:has-text("Statements")'); await p.waitForSelector('.st-grid'); await p.waitForTimeout(400); await p.locator('button:has-text("Open all of 2026")').first().click(); await p.waitForSelector('.results-page'); await p.waitForTimeout(1800) }],

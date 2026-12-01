@@ -2153,6 +2153,67 @@ select option { background: var(--bg-elevated); color: var(--text-primary); }
   .ac-input { width: 100%; }
 }
 
+/* ── Upload statement: what's next, then one file ───────────────────────────── */
+.up-page { max-width: 720px; margin: 0 auto; padding: 2rem 2.5rem 5rem; }
+.up-next { margin-top: 1.75rem; }
+.up-next ul { list-style: none; }
+.up-item {
+  width: 100%; display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 0.8rem; align-items: center;
+  padding: 0.75rem 0.6rem; font: inherit; font-size: 0.9rem; text-align: left; color: var(--text-primary);
+  background: none; border: 0; border-bottom: 1px solid var(--border); cursor: pointer;
+}
+.up-item:hover { background: rgba(var(--ink-rgb), 0.03); }
+.up-item.on { background: var(--bg-surface); box-shadow: inset 0 0 0 1.5px var(--accent); border-radius: var(--radius-md); border-bottom-color: transparent; }
+.up-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.up-radio { width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid var(--border-hover); }
+.up-item.on .up-radio { border: 5px solid var(--accent); }
+.up-what b { font-weight: 650; }
+.up-status { font-size: 0.8rem; color: var(--text-muted); }
+.up-status.missing { color: var(--yellow); font-weight: 600; }
+.up-drop {
+  margin-top: 1.5rem; padding: 2.4rem 1.5rem; text-align: center;
+  background: var(--bg-surface); border: 1.5px dashed var(--border-hover); border-radius: var(--radius-lg);
+  transition: border-color 0.15s, background 0.15s;
+}
+.up-drop b { font-size: 1rem; font-weight: 650; }
+.up-drop p { margin-top: 0.3rem; font-size: 0.875rem; color: var(--text-secondary); }
+.up-drop.dragging, .up-file.dragging { border-color: var(--accent); background: rgba(var(--ink-rgb), 0.03); }
+.up-file { margin-top: 1.5rem; padding: 1.1rem 1.25rem; background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--radius-lg); }
+.up-file-head { display: flex; align-items: baseline; gap: 0.6rem; min-width: 0; }
+.up-file-name { font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.up-file-meta { flex: none; font-size: 0.78rem; color: var(--text-muted); }
+.up-file-head .up-swap { margin-left: auto; flex: none; font-size: 0.8rem; color: var(--text-secondary); }
+.up-found .cal-inline-link { margin-left: 0.4rem; font-size: inherit; color: inherit; }
+.up-found { margin-top: 0.4rem; font-size: 0.84rem; color: var(--text-secondary); }
+.up-found.ok { color: var(--green); }
+.up-found.warn { color: var(--yellow); font-weight: 550; }
+.up-fields { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); gap: 0.75rem 1rem; align-items: center; margin-top: 1.1rem; }
+.up-lbl { font-size: 0.84rem; color: var(--text-secondary); }
+.up-accts { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.up-chip { height: 32px; padding: 0 0.8rem; font: 500 0.82rem var(--font-body); color: var(--text-primary); background: var(--bg-surface); border: 1px solid var(--border-hover); border-radius: var(--radius-pill); cursor: pointer; }
+.up-chip:hover { border-color: var(--text-primary); }
+.up-chip.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.up-chip.add { border-style: dashed; color: var(--text-secondary); }
+.up-chip.add.on { border-style: solid; color: #fff; }
+.up-new { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+.up-label { width: 100%; max-width: 320px; }
+.up-go { display: flex; flex-wrap: wrap; align-items: center; gap: 0.9rem; margin-top: 1.2rem; }
+.up-go span { font-size: 0.8rem; color: var(--text-muted); }
+.up-submit { height: 38px; padding: 0 1.1rem; font: 600 0.875rem var(--font-body); color: #fff; background: var(--spend); border: 1px solid var(--spend); border-radius: var(--radius-md); cursor: pointer; }
+.up-submit:hover:not(:disabled) { background: var(--spend-bright); }
+.up-submit:disabled { opacity: 0.5; cursor: not-allowed; }
+.up-error { margin-top: 1rem; font-size: 0.875rem; color: var(--text-secondary); }
+.up-error b { color: var(--spend); }
+.up-page .blocked-upload { margin-top: 1.25rem; }
+.up-foot { margin-top: 2.5rem; padding-top: 0.9rem; border-top: 1px solid var(--border); font-size: 0.8rem; color: var(--text-muted); }
+.up-foot .cal-inline-link { font-size: 0.8rem; }
+
+@media (max-width: 640px) {
+  .up-page { padding: 1.25rem 1rem 4rem; }
+  .up-fields { grid-template-columns: minmax(0, 1fr); gap: 0.35rem; }
+  .up-fields .up-lbl:not(:first-child) { margin-top: 0.5rem; }
+}
+
 /* ── App nav: one bar, every page ─────────────────────────────────────────── */
 .app-nav {
   position: sticky; top: 0; z-index: 40;

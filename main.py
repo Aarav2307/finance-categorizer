@@ -952,6 +952,13 @@ def _builtin_formats() -> list[formats.StatementFormat]:
             flip_sign=True,   # statements print charges positive; we store expenses negative
         ),
         formats.StatementFormat(
+            name="chase_credit_card",
+            detect=formats.detect_chase_cc,
+            parse=formats.parse_chase_cc,
+            reconcile=formats.reconcile_chase_cc,
+            flip_sign=True,   # charges print positive; we store expenses negative
+        ),
+        formats.StatementFormat(
             name="wells_fargo",
             detect=_is_wells_fargo,
             parse=_parse_wells_fargo_statement,
@@ -1020,6 +1027,10 @@ def parse_pdf_with_report(content: bytes) -> tuple[list[dict], dict]:
 
     report["text_sample"] = text[:1500]
     report["shaped_lines"] = formats.looks_like_it_has_transactions(text)
+    # For the file check on the Upload page: over the whole text, since the
+    # bank's name can sit past the sample (UWCU prints it in the footer).
+    report["bank"] = _bank_in_text(text)
+    report["looks_like_card"] = bool(_CARD_TEXT.search(text))
 
     report["learned_format_errors"] = []
     for fmt in _build_format_registry(report["learned_format_errors"]):
@@ -1243,6 +1254,118 @@ def save_to_history(label: str, transactions: list, summary: list,
 # Statements here run 35–500 kB (the largest, a scanned PDF). Without a limit
 # one wrong file was read whole into memory and handed to OCR.
 MAX_UPLOAD_BYTES = 25_000_000
+
+
+# Which bank a statement is from. PDFs print their name; the earliest one in
+# the text wins, since a transaction further down can name another bank
+# ("Payment to Chase card" on a UWCU statement). OFX files carry an ID instead.
+_BANK_NAMES = [
+    ("UWCU", re.compile(r"UW CREDIT UNION|UNIVERSITY OF WISCONSIN CREDIT UNION|\bUWCU\b", re.I)),
+    ("Chase", re.compile(r"JPMORGAN CHASE|\bCHASE\b", re.I)),
+    ("Amex", re.compile(r"AMERICAN EXPRESS", re.I)),
+    ("Wells Fargo", re.compile(r"WELLS FARGO", re.I)),
+]
+_OFX_FIDS = {"10898": "Chase"}
+# The first word an account of that bank is named with here.
+_BANK_WORDS = {"UWCU": {"UWCU"}, "Chase": {"CHASE"}, "Amex": {"AMEX", "AMERICAN"}, "Wells Fargo": {"WELLS"}}
+_FORMAT_TYPES = {"uwcu_credit_card": "credit_card", "chase_credit_card": "credit_card", "running_balance_statement": "bank", "wells_fargo": "bank"}
+_CARD_TEXT = re.compile(r"MINIMUM PAYMENT|NEW BALANCE|CREDIT LIMIT|PAYMENT DUE DATE", re.I)
+
+
+def _bank_in_text(text: str) -> Optional[str]:
+    hits = [(m.start(), name) for name, rx in _BANK_NAMES if (m := rx.search(text))]
+    return min(hits)[1] if hits else None
+
+
+def _check_content(content: bytes, filename: str) -> dict:
+    """What a file is, before anything is saved or sent to the model: its
+    format, bank, account type, dates and row count, whether it adds up, which
+    of your accounts it belongs to, and whether it was already uploaded."""
+    ext = filename.lower().rsplit('.', 1)[-1] if '.' in filename else ''
+    if ext not in ('pdf', 'ofx', 'qfx', 'csv'):
+        raise HTTPException(400, "Choose a PDF, QFX/OFX or CSV statement.")
+
+    duplicate_of = None
+    incoming_hash = dedup.file_hash(content)
+    for path in HISTORY_DIR.glob("*.json"):
+        prior = read_json(path, {})
+        if prior.get("source_hash") == incoming_hash:
+            duplicate_of = prior.get("label") or "a previous upload"
+            break
+
+    bank = account_type = None
+    adds_up: Optional[bool] = None
+    rows: list[dict] = []
+    if ext == 'pdf':
+        try:
+            rows, report = parse_pdf_with_report(content)
+        except Exception as e:
+            raise HTTPException(400, f"That PDF couldn't be read: {e}")
+        bank = report.get("bank")
+        account_type = _FORMAT_TYPES.get(report.get("format") or "") or (
+            "credit_card" if report.get("looks_like_card") else None)
+        recon = report.get("reconciliation") or {}
+        adds_up = recon.get("ok") if recon.get("checked") else None
+        kind = "pdf"
+    elif ext in ('ofx', 'qfx'):
+        stmt = ofx.parse_ofx(content)
+        rows = stmt.transactions
+        account_type = stmt.account_type
+        fid = re.search(rb"<(?:FID|INTU\.BID)>\s*(\d+)", content[:4000])
+        bank = _OFX_FIDS.get(fid.group(1).decode()) if fid else None
+        adds_up = ofx.reconcile_ofx(stmt).ok
+        kind = "ofx"
+    else:
+        try:
+            rows = [{"date": t.get("date")} for t in parse_csv(content)]
+        except Exception as e:
+            raise HTTPException(400, f"That CSV couldn't be read: {e}")
+        kind = "csv"
+
+    dates = sorted((d for d in (str(t.get("date") or "") for t in rows) if d), key=merchants.date_sort_key)
+    period = None
+    if dates:
+        k = merchants.date_sort_key(dates[-1])
+        period = k[:7] if re.match(r"\d{4}-\d{2}", k) else None
+
+    # Your account for this bank and type, when exactly one fits.
+    account = new_account = None
+    if bank:
+        words = _BANK_WORDS.get(bank, {bank.upper()})
+        fits = [a for a in load_accounts() if a.get("in_use", True)
+                and (a["name"].upper().split() or [""])[0] in words
+                and (account_type is None or a.get("type") == account_type)]
+        if len(fits) == 1:
+            account = fits[0]["name"]
+            account_type = account_type or fits[0].get("type")
+        elif not fits and account_type:
+            new_account = {"name": bank if account_type == "bank" else f"{bank} Credit Card", "type": account_type}
+
+    label = None
+    if period:
+        who = account or (new_account or {}).get("name") or bank
+        mon = _MONTH_NAMES_SHORT[int(period[5:]) - 1]
+        label = f"{who} {mon} {period[:4]}" if who else f"{mon} {period[:4]}"
+
+    return {
+        "kind": kind, "bank": bank, "account_type": account_type,
+        "account": account, "new_account": new_account,
+        "count": len(rows), "first": dates[0] if dates else None, "last": dates[-1] if dates else None,
+        "period": period, "label": label, "adds_up": adds_up, "duplicate_of": duplicate_of,
+    }
+
+
+_MONTH_NAMES_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+
+@app.post("/upload/check")
+async def check_upload(file: UploadFile = File(...), _: str = Depends(require_auth)):
+    """Read a file the moment it's chosen, so the page can say what it is and
+    pick its account. Nothing is saved and nothing goes to the model."""
+    content = await file.read(MAX_UPLOAD_BYTES + 1)
+    if len(content) > MAX_UPLOAD_BYTES:
+        raise HTTPException(413, f"That file is over {MAX_UPLOAD_BYTES // 1_000_000} MB.")
+    return await anyio.to_thread.run_sync(_check_content, content, file.filename or "")
 
 
 @app.post("/categorize")

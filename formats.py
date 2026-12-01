@@ -260,6 +260,69 @@ def reconcile_uwcu_cc(txns: list[dict], text: str) -> ReconcileResult:
     )
 
 
+# ── Chase credit card ─────────────────────────────────────────────────────────
+#
+# "ACCOUNT ACTIVITY", then sections (PAYMENTS AND OTHER CREDITS, PURCHASE,
+# FEES CHARGED, INTEREST CHARGED) of rows:  MM/DD  Description  Amount.
+# Charges print positive and credits negative; the year comes from
+# "Opening/Closing Date 10/19/26 - 11/18/26". The section ends at the
+# year-to-date totals or the interest-rate table.
+
+_CHASE_CC_ROW = re.compile(r'^(\d{2}/\d{2})\s+(.+?)\s+(-?[\d,]*\.\d{2})$')
+_CHASE_CC_END = re.compile(r'Totals\s+Year-to-Date|INTEREST\s+CHARGES\b', re.I)
+
+
+def detect_chase_cc(text: str) -> bool:
+    return bool(re.search(r'ACCOUNT\s+ACTIVITY', text)
+                and re.search(r'Opening/Closing\s+Date', text, re.I)
+                and re.search(r'Payment,\s*Credits', text, re.I)
+                and re.search(r'chase', text, re.I))
+
+
+def parse_chase_cc(text: str) -> list[dict]:
+    txns, inside = [], False
+    for line in text.splitlines():
+        s = line.strip()
+        if re.match(r'ACCOUNT\s+ACTIVITY', s):
+            inside = True
+            continue
+        if _CHASE_CC_END.search(s):
+            inside = False
+        if not inside:
+            continue
+        m = _CHASE_CC_ROW.match(s)
+        if m:
+            txns.append({"date": m.group(1), "description": m.group(2).strip(), "amount": money(m.group(3))})
+    return txns
+
+
+def _chase_summary(text: str, label: str) -> Optional[float]:
+    """A signed figure from the ACCOUNT SUMMARY box ("Payment, Credits -$344.77").
+    Same line only, so a heading never borrows the next line's number."""
+    m = re.search(label + r'[ \t]*([+-]?)\$?([\d,]+\.\d{2})', text, re.I)
+    if not m:
+        return None
+    v = money(m.group(2))
+    return -v if m.group(1) == '-' else v
+
+
+def reconcile_chase_cc(txns: list[dict], text: str) -> ReconcileResult:
+    """Statement sign: charges positive. Everything the summary adds to the
+    balance (purchases, cash advances, balance transfers, fees, interest) must
+    equal the charge rows, the payments and credits the credit rows, and the
+    two balances their difference."""
+    adds = [_chase_summary(text, rx) for rx in (r'Purchases', r'Cash\s+Advances', r'Balance\s+Transfers',
+                                                r'Fees\s+Charged', r'Interest\s+Charged')]
+    credits = _chase_summary(text, r'Payment,\s*Credits')
+    return reconcile_card_totals(
+        txns,
+        previous_balance=_chase_summary(text, r'Previous\s+Balance'),
+        new_balance=_chase_summary(text, r'New\s+Balance'),
+        purchases=round(sum(a for a in adds if a), 2) if adds[0] is not None else None,
+        payments=abs(credits) if credits is not None else None,
+    )
+
+
 def reconcile_card_totals(txns: list[dict], *, previous_balance: Optional[float],
                           new_balance: Optional[float], purchases: Optional[float],
                           payments: Optional[float]) -> ReconcileResult:

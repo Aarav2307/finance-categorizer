@@ -174,6 +174,11 @@ One bar on every page: Month, Statements, Merchants, Review (with a red count wh
 - **Adding:** name, a Bank account / Credit card segmented control, the billing day for a card, and a line saying what happens next. Remove confirms inline and says the statements are kept.
 - Phones stack the three parts.
 
+### Upload statement (`UploadScreen.jsx`)
+- **One column, 720px.** Title, one sentence ("2 statements to add."), then **What's next**: radio rows for each in-use account's first, missing or due statement, with a quiet status word (Missing in amber). Picking one fills in the account and label and names it in the drop zone.
+- **Drop zone,** dashed hairline on white. Once a file is chosen it becomes the file card: name and size, one line saying what the file check found (green when it adds up or is counted; plain when there's nothing to check; amber when it doesn't add up), amber warnings for a wrong bank, type or month or a file already uploaded (with "Use <account>" when the file clearly belongs to another), account chips, the label, and the red **Upload and categorize** button. The upload runs in place ("Reading and categorizing…"), not behind a full-screen skeleton.
+- **Footer:** one muted line on how each file type is checked, and the last upload as a link to Statements. No hero, badge or feature list.
+
 ### Buttons
 - **Primary:** ink fill, white text, `{rounded.md}`. **Upload statement** is the one red action.
 - **Secondary:** white with a hairline, ink text.
