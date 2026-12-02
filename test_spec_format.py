@@ -7,6 +7,7 @@ statement, and reconcile. The guardrail that makes data-driven formats safe: a
 spec that misses rows fails reconciliation and the upload is refused.
 """
 
+import paths
 import glob
 import io
 import json
@@ -230,7 +231,7 @@ def test_an_unreadable_statement_names_the_spec_that_was_skipped(monkeypatch):
 # ── The real statements: same rows as the hand-written parsers ────────────────
 
 def _pdfs(folder):
-    return sorted(glob.glob(f"Statements/{folder}/*.pdf"))
+    return sorted(glob.glob(str(paths.STATEMENTS_DIR / folder / "*.pdf")))
 
 
 @pytest.mark.real_data

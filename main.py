@@ -31,6 +31,7 @@ import settle
 import ocr
 import backup
 import formats
+import paths
 import ofx
 import spec_format
 import merchants
@@ -43,19 +44,23 @@ def _secret_key() -> str:
     anyone who read the code could sign a valid token for any account.
 
     SECRET_KEY from the environment (.env) if set; otherwise a random key made
-    once and kept in .secret_key (gitignored), so logins survive a restart.
+    once and kept in .secret_key in the data folder, so logins survive a
+    restart.
     """
     import os, secrets
     if os.environ.get("SECRET_KEY"):
         return os.environ["SECRET_KEY"]
-    path = Path(__file__).parent / ".secret_key"
-    try:
-        return path.read_text().strip()
-    except FileNotFoundError:
-        key = secrets.token_urlsafe(48)
-        path.write_text(key)
-        path.chmod(0o600)
-        return key
+    path = paths.data_path(".secret_key")
+    # An install whose data hasn't been moved yet keeps using its key, rather
+    # than minting a new one in the empty data folder and logging everyone out.
+    for existing in (path, paths.CODE_DIR / ".secret_key"):
+        if existing.is_file():
+            return existing.read_text().strip()
+    key = secrets.token_urlsafe(48)
+    paths.ensure_data_dir()
+    path.write_text(key)
+    path.chmod(0o600)
+    return key
 
 SECRET_KEY = _secret_key()
 ALGORITHM = "HS256"
@@ -68,18 +73,19 @@ def verify_password(password: str, hashed: str) -> bool:
     return bcrypt.checkpw(password.encode(), hashed.encode())
 bearer_scheme = HTTPBearer()
 
-USERS_PATH = Path(__file__).parent / "users.json"
-HISTORY_DIR = Path(__file__).parent / "history"
-ZELLE_NAMES_PATH = Path(__file__).parent / "zelle_names.json"
-ACCOUNTS_PATH        = Path(__file__).parent / "accounts.json"
-SETTLE_OVERRIDES_PATH = Path(__file__).parent / "settle_overrides.json"
-ANOMALY_DISMISSALS_PATH = Path(__file__).parent / "anomaly_dismissals.json"
-CORRECTIONS_LOG_PATH = Path(__file__).parent / "corrections_log.json"
-USER_RULES_PATH      = Path(__file__).parent / "user_rules.json"
-RECURRING_CACHE_PATH = Path(__file__).parent / "recurring_cache.json"
+# All in paths.DATA_DIR, never beside the code (see paths.py).
+USERS_PATH = paths.data_path("users.json")
+HISTORY_DIR = paths.data_path("history")
+ZELLE_NAMES_PATH = paths.data_path("zelle_names.json")
+ACCOUNTS_PATH        = paths.data_path("accounts.json")
+SETTLE_OVERRIDES_PATH = paths.data_path("settle_overrides.json")
+ANOMALY_DISMISSALS_PATH = paths.data_path("anomaly_dismissals.json")
+CORRECTIONS_LOG_PATH = paths.data_path("corrections_log.json")
+USER_RULES_PATH      = paths.data_path("user_rules.json")
+RECURRING_CACHE_PATH = paths.data_path("recurring_cache.json")
 # Statement layouts described as data (spec_format.py). Gitignored: a spec
 # can carry text from the user's own statements.
-LEARNED_FORMATS_DIR = Path(__file__).parent / "learned_formats"
+LEARNED_FORMATS_DIR = paths.data_path("learned_formats")
 
 log = logging.getLogger("uvicorn.error")   # shows in the server's own output
 
@@ -127,6 +133,20 @@ RECURRING_ALGO_VERSION = 4
 
 @asynccontextmanager
 async def _lifespan(_app):
+    # Started on new code over an install whose data is still beside it: an
+    # empty data folder would look like everything was lost, and would reopen
+    # first-run sign-up to anyone.
+    legacy = paths.legacy_data_files()
+    if legacy and not USERS_PATH.exists():
+        raise RuntimeError(
+            f"Your data is still in {paths.CODE_DIR}, not in {paths.DATA_DIR}. "
+            "Run `python move_data.py` to see what will move, then "
+            "`python move_data.py --apply` to move it.")
+    log.info("Data: %s", paths.DATA_DIR)
+    synced = paths.synced_service(paths.DATA_DIR)
+    if synced:
+        log.warning("Your data folder %s is inside %s, so it is copied off this Mac. "
+                    "Set FC_DATA_DIR to a folder that isn't synced.", paths.DATA_DIR, synced)
     newest = backup.list_backups()
     log.info("Backups: %s (%s)", backup.BACKUP_DIR,
              f"newest {newest[0]['date']:%Y-%m-%d %H:%M}" if newest else "none yet")
@@ -224,16 +244,9 @@ def load_accounts() -> list:
 def save_accounts(accounts: list):
     write_json(ACCOUNTS_PATH, {"accounts": accounts})
 
-def seed_default_accounts():
-    """Ensure UWCU and Chase exist in the accounts store on first run."""
-    accounts = load_accounts()
-    existing = {a["name"].lower() for a in accounts}
-    defaults = [{"name": "UWCU", "type": "bank"}, {"name": "Chase", "type": "bank"}]
-    added = [d for d in defaults if d["name"].lower() not in existing]
-    if added:
-        save_accounts(accounts + added)
-
-seed_default_accounts()
+# Accounts start empty. Two particular banks used to be added on first run,
+# which gave every new user someone else's accounts, and wrote to the data
+# folder merely by loading this module.
 
 # ── JWT helpers ───────────────────────────────────────────────────────────────
 
@@ -279,6 +292,13 @@ def _registration_open() -> bool:
 @app.get("/auth/status")
 def auth_status():
     return {"registration_open": _registration_open()}
+
+
+@app.get("/storage")
+def storage(_: str = Depends(require_auth)):
+    """Whether the data folder is inside a sync service (iCloud Drive,
+    Dropbox…), which would copy it off this Mac."""
+    return {"synced": paths.synced_service(paths.DATA_DIR)}
 
 
 @app.post("/register")

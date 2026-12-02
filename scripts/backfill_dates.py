@@ -42,11 +42,12 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+import paths  # noqa: E402
 
 from main import parse_pdf, parse_csv  # noqa: E402
 
-HISTORY_DIR = ROOT / "history"
-STATEMENTS_DIR = ROOT / "Statements"
+HISTORY_DIR = paths.data_path("history")
+STATEMENTS_DIR = paths.STATEMENTS_DIR
 
 
 def find_source(label: str) -> Path | None:
@@ -176,7 +177,7 @@ def main() -> int:
 
     if planned:
         stamp = datetime.now().strftime('%Y%m%d%H%M%S')
-        backup = ROOT / f'history_backup_{stamp}'
+        backup = paths.DATA_DIR / f'history_backup_{stamp}'
         shutil.copytree(HISTORY_DIR, backup)
         print(f"Backup written to {backup.name}/")
         import backup as backups

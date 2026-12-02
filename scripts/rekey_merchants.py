@@ -33,17 +33,18 @@ from typing import Callable, Optional
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+import paths  # noqa: E402
 sys.path.insert(0, str(ROOT / "scripts"))
 
 from clean import merchant_key  # noqa: E402
 from migrate_merchant_keys import migrate  # noqa: E402
 from store import read_json, write_json  # noqa: E402
 
-SNAPSHOT_PATH = ROOT / "rekey_snapshot.json"
-HISTORY_DIR = ROOT / "history"
-CACHE_PATH = ROOT / "cache.json"
-DISMISSALS_PATH = ROOT / "anomaly_dismissals.json"
-LOG_PATH = ROOT / "corrections_log.json"
+SNAPSHOT_PATH = paths.data_path("rekey_snapshot.json")
+HISTORY_DIR = paths.data_path("history")
+CACHE_PATH = paths.data_path("cache.json")
+DISMISSALS_PATH = paths.data_path("anomaly_dismissals.json")
+LOG_PATH = paths.data_path("corrections_log.json")
 
 
 def orphan_rule(key: str) -> str:

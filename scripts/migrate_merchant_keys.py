@@ -25,12 +25,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+import paths  # noqa: E402
 
 from categorize import is_provisional, normalize  # noqa: E402
 from clean import merchant_key  # noqa: E402
 
-CACHE_PATH = ROOT / "cache.json"
-HISTORY_DIR = ROOT / "history"
+CACHE_PATH = paths.data_path("cache.json")
+HISTORY_DIR = paths.data_path("history")
 
 
 def _category(entry):

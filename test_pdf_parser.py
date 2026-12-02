@@ -2,6 +2,7 @@
 Tests the UWCU and Chase text parsing logic against real statement text.
 Run with: python test_pdf_parser.py
 """
+import paths
 import re
 
 # ── copied from main.py ───────────────────────────────────────────────────────
@@ -386,7 +387,7 @@ import pytest as _pytest
 
 from main import parse_pdf_with_report
 
-_SCANNED_PDF = Path("Statements/UWCU/UWCU May 2026.pdf")
+_SCANNED_PDF = paths.STATEMENTS_DIR / "UWCU" / "UWCU May 2026.pdf"
 _HAS_OCR = shutil.which("tesseract") is not None and shutil.which("pdftoppm") is not None
 
 
@@ -440,7 +441,7 @@ from pathlib import Path as _Path
 
 from main import parse_pdf_with_report as _parse_report
 
-_CC_DIR = _Path("Statements/UWCU CC")
+_CC_DIR = paths.STATEMENTS_DIR / "UWCU CC"
 _HAS_OCR = _shutil.which("tesseract") is not None and _shutil.which("pdftoppm") is not None
 
 # (filename, transaction count, charges, payments+credits)

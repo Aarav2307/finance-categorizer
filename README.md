@@ -2,7 +2,7 @@
 
 An AI-powered personal finance tool that automatically categorizes bank transactions, detects recurring subscriptions and price changes, untangles peer-to-peer reimbursements, and visualizes spending trends.
 
-**By default, transaction data never leaves your machine.** Categorization runs on a local model (Qwen 2.5 7B) via Ollama. A cloud model (Claude) is available, but it is opt-in and must be enabled deliberately — see [Where your data goes](#where-your-data-goes).
+**By default, transaction data never leaves your machine.** Categorization runs on a local model (Qwen 2.5 7B) via Ollama. A cloud model (Claude) is available, but it is opt-in and must be enabled deliberately — see [Where your data goes](#where-your-data-goes). Your data is kept outside the project folder, away from anything that syncs it off the Mac — see [Where your data is stored](#where-your-data-is-stored).
 
 ## Features
 
@@ -59,6 +59,35 @@ If the configured model is unreachable, the upload still succeeds: affected
 transactions are marked `Other` for review rather than failing the whole
 statement.
 
+## Where your data is stored
+
+Nothing is kept beside the code. Wherever you clone the project — even a
+Desktop or Documents folder that iCloud syncs — the data stays in two folders
+that don't sync:
+
+| Folder | What's in it | Change it with |
+|---|---|---|
+| `~/Library/Application Support/Finance Categorizer` | statements as read, saved answers, rules, accounts, logins (`~/.local/share/finance-categorizer` on Linux) | `FC_DATA_DIR` |
+| `~/Finance Statements` | the statement files you download from your bank, one folder per bank. The app doesn't read these; the tests that check parsing against real statements do | `FC_STATEMENTS_DIR` |
+
+Backups go to `~/finance-backups` ([below](#backups-and-restore)).
+
+If you point either setting into iCloud Drive, Dropbox, OneDrive or Google
+Drive, the server warns when it starts and the Upload page says so: those
+copy the folder to someone else's servers.
+
+**Upgrading from a version that kept data beside the code?** The server won't
+start until it's moved:
+
+```bash
+python move_data.py           # shows what will move; changes nothing
+python move_data.py --apply   # backs up, copies, checks every copy, then removes the originals
+```
+
+If the project was in a synced folder, the provider may keep deleted files for
+a while (iCloud Drive: *Recently Deleted* on iCloud.com, 30 days). Empty it to
+finish removing them.
+
 ## Setup
 
 ### Prerequisites
@@ -96,6 +125,8 @@ LLM_PROVIDER=local          # local (default) | anthropic | none
 OLLAMA_MODEL=qwen2.5:7b      # any Ollama model; llama3.2 is smaller and much less accurate
 OLLAMA_HOST=http://localhost:11434
 ANTHROPIC_API_KEY=...       # only needed when LLM_PROVIDER=anthropic
+FC_DATA_DIR=...             # where the app keeps its data (see Where your data is stored)
+FC_STATEMENTS_DIR=...       # where your downloaded statements live
 ```
 
 ## One merchant identity
@@ -155,7 +186,7 @@ printed totals are. See `spec_format.py` for the fields. It goes through the
 same detect → parse → reconcile path as the hand-written formats, after them, and
 a spec that names no totals to check against is refused. To write or debug one:
 
-    python spec_format.py check learned_formats/my-bank.json "Statements/My Bank/Nov 2026.pdf"
+    python spec_format.py check learned_formats/my-bank.json "$HOME/Finance Statements/My Bank/Nov 2026.pdf"
 
 which prints the rows found and each check (found / statement says / gap). The
 description language is tested by re-describing two existing layouts — UWCU
@@ -184,7 +215,7 @@ answers, Settle Up decisions, rules. So:
 ## Backups and restore
 
 Everything you've entered — statements, saved answers, Settle Up decisions,
-rules, accounts — lives in JSON files beside the code, so the app backs them up
+rules, accounts — lives in JSON files in the data folder, so the app backs them up
 itself, to `~/finance-backups/` (or `$FC_BACKUP_DIR`). That's outside the
 project folder on purpose, and private (folder 0700, files 0600).
 
@@ -216,7 +247,7 @@ plain tarballs of the project's JSON files.
 ## Guarding the numbers
 
 Every parsing bug this project has had was found the same way: a figure looked
-wrong, and a one-off script over `Statements/` turned up the cause. The unit
+wrong, and a one-off script over the statement files turned up the cause. The unit
 tests never caught one, because each bug lived in the gap between "the code
 does what the test says" and "the statement adds up".
 
@@ -227,8 +258,8 @@ counted as real money, one merchant resolving to one identity, no transaction
 without a date, and the headline totals unchanged.
 
 Each check was verified by reintroducing the bug it exists for and confirming
-it fails. `Statements/` and `history/` are gitignored, so the file skips
-cleanly on a fresh clone.
+it fails. It reads your statement files (`FC_STATEMENTS_DIR`) and history
+(`FC_DATA_DIR`), so on a machine without them it skips cleanly.
 
 When a change to the numbers is deliberate, update the baselines in that file —
 never to make a red test green.

@@ -13,7 +13,8 @@ load_dotenv(find_dotenv(usecwd=True))
 
 console = Console()
 
-CACHE_PATH = Path(__file__).with_name("cache.json")
+import paths
+CACHE_PATH = paths.data_path("cache.json")
 CONFIDENCE_THRESHOLD = 0.7
 
 # ── Where tier-3 categorization runs ──────────────────────────────────────────

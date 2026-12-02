@@ -22,12 +22,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+import paths  # noqa: E402
 
 from categorize import normalize  # noqa: E402
 
-HISTORY_DIR = ROOT / "history"
-CACHE_PATH = ROOT / "cache.json"
-LOG_PATH = ROOT / "corrections_log.json"
+HISTORY_DIR = paths.data_path("history")
+CACHE_PATH = paths.data_path("cache.json")
+LOG_PATH = paths.data_path("corrections_log.json")
 
 
 def _cache_category(entry):

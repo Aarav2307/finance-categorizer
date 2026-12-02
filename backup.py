@@ -2,7 +2,7 @@
 Backups of everything the user has, and a way back.
 
 All of the user's financial data — statements, saved answers, Settle Up
-decisions, rules, accounts — is a set of JSON files beside the code. Before
+decisions, rules, accounts — is a set of JSON files in paths.DATA_DIR. Before
 this module nothing ever copied them: a damaged file's error message told the
 user to restore "your latest backup", which existed only if someone had made
 one by hand, and deleting a statement removed its file outright.

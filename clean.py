@@ -27,6 +27,7 @@ import functools
 import re
 from pathlib import Path
 
+import paths
 from store import read_json
 
 KNOWN_MERCHANTS: dict[str, str] = {
@@ -97,7 +98,7 @@ _KNOWN_KEYS = sorted(KNOWN_MERCHANTS, key=len, reverse=True)
 # People you Zelle, so a name the bank truncated ("RIYA KAPOO") resolves to
 # the full one. Real names, so they live in zelle_contacts.json (gitignored,
 # a JSON list of strings) rather than in the code. Missing file: no contacts.
-_ZELLE_CONTACTS_PATH = Path(__file__).parent / "zelle_contacts.json"
+_ZELLE_CONTACTS_PATH = paths.data_path("zelle_contacts.json")
 KNOWN_ZELLE_CONTACTS: list[str] = read_json(_ZELLE_CONTACTS_PATH, [])
 
 US_STATES = (

@@ -567,6 +567,8 @@ body {
 }
 .results-nav-actions { display: flex; gap: 1rem; align-items: center; }
 .results-content { display: flex; flex-direction: column; gap: 1.5rem; }
+.up-synced { margin: 0.75rem 0 0; padding: 0.6rem 0.85rem; font-size: 0.85rem; color: var(--yellow); background: rgba(var(--yellow-rgb), 0.07); border: 1px dashed rgba(var(--yellow-rgb), 0.5); border-radius: var(--radius-md); }
+.up-synced code { font: 600 0.8rem ui-monospace, "SF Mono", Menlo, monospace; }
 .results-review { margin: 0 0 1.25rem; font-size: 0.875rem; color: var(--text-secondary); }
 .results-review .cal-inline-link { font-size: inherit; }
 .upload-label {

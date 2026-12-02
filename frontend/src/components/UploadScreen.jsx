@@ -68,6 +68,7 @@ export default function UploadScreen({ onUpload, error, accounts = [], blockedUp
   const [labelTouched, setLabelTouched] = useState(Boolean(draft?.label))
   const [dragging, setDragging] = useState(false)
   const [fileError, setFileError] = useState('')
+  const [synced, setSynced] = useState(null)   // "iCloud Drive" when the data folder syncs
 
   useEffect(() => {
     let cancelled = false
@@ -82,6 +83,7 @@ export default function UploadScreen({ onUpload, error, accounts = [], blockedUp
       }
     }).catch(() => {})
     apiFetch('/history').then(r => r.ok ? r.json() : null).then(d => { if (!cancelled && d?.uploads?.length) setLast(d.uploads[0]) }).catch(() => {})
+    apiFetch('/storage').then(r => r.ok ? r.json() : null).then(d => { if (!cancelled && d?.synced) setSynced(d.synced) }).catch(() => {})
     return () => { cancelled = true }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
@@ -180,6 +182,11 @@ export default function UploadScreen({ onUpload, error, accounts = [], blockedUp
           ? <><b>{next.length} statement{next.length === 1 ? '' : 's'} to add.</b> Each one is checked before it&rsquo;s saved.</>
           : 'Each statement is checked before it’s saved.'}
       </p>
+      {synced && (
+        <p className="up-synced" role="note">
+          Your data folder is inside {synced}, so it&rsquo;s copied off this Mac. Set <code>FC_DATA_DIR</code> to a folder that isn&rsquo;t synced.
+        </p>
+      )}
 
       {next.length > 0 && (
         <section className="up-next" aria-label="Statements to add">

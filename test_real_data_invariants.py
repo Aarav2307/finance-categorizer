@@ -25,6 +25,7 @@ Statements/ and history/ are gitignored real financial data, so everything here
 skips cleanly when they are absent — on a fresh clone this file is inert.
 """
 
+import paths
 import glob
 import json
 import os
@@ -38,7 +39,7 @@ import main
 from clean import merchant_key
 from main import parse_pdf_with_report
 
-STATEMENTS = Path("Statements")
+STATEMENTS = paths.STATEMENTS_DIR
 HAS_OCR = shutil.which("tesseract") is not None and shutil.which("pdftoppm") is not None
 
 
@@ -50,7 +51,8 @@ requires_statements = pytest.mark.skipif(
     not _statement_files(), reason="Statements/ not present (gitignored real data)"
 )
 requires_history = pytest.mark.skipif(
-    not glob.glob("history/*.json"), reason="history/ not present (gitignored real data)"
+    not glob.glob(str(paths.data_path("history") / "*.json")),
+    reason="no history in the data folder (real data, not in the repo)"
 )
 
 

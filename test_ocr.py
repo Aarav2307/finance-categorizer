@@ -7,6 +7,7 @@ dependency, not a pip package) or when the real fixture files aren't present
 the repo). CI or a fresh clone should skip cleanly rather than fail.
 """
 
+import paths
 import shutil
 from pathlib import Path
 
@@ -15,8 +16,8 @@ import pytest
 import ocr
 
 HAS_TESSERACT = shutil.which("tesseract") is not None and shutil.which("pdftoppm") is not None
-SCANNED_PDF = Path("Statements/UWCU/UWCU May 2026.pdf")
-NATIVE_PDF  = Path("Statements/UWCU/UWCU Apr 2026.pdf.pdf")
+SCANNED_PDF = paths.STATEMENTS_DIR / "UWCU" / "UWCU May 2026.pdf"
+NATIVE_PDF  = paths.STATEMENTS_DIR / "UWCU" / "UWCU Apr 2026.pdf.pdf"
 
 needs_ocr = pytest.mark.skipif(not HAS_TESSERACT, reason="tesseract/poppler not installed")
 needs_scanned_fixture = pytest.mark.skipif(not SCANNED_PDF.exists(), reason="fixture not present (gitignored)")
