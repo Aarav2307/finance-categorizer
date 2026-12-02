@@ -238,6 +238,7 @@ def annotate(
     transactions: list[dict],
     overrides: Optional[dict] = None,
     universe: Optional[list[dict]] = None,
+    known: Optional[dict] = None,
 ) -> list[dict]:
     """
     Stamp each Zelle row with its settle kind as `settle_kind`, in place.
@@ -249,7 +250,11 @@ def annotate(
     edit not yet saved — fall back to classifying the subset itself.
     """
     overrides = overrides or {}
-    known = classify(universe, overrides) if universe is not None else {}
+    # `known` is classify(universe) worked out once by a caller annotating many
+    # statements; each one re-classifying the whole history made a page of
+    # statements cost statements × history.
+    if known is None:
+        known = classify(universe, overrides) if universe is not None else {}
     local = None
     for key, t in keyed(transactions):
         info = known.get(key)

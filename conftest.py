@@ -33,6 +33,11 @@ def isolate_user_data(request, monkeypatch, tmp_path):
     monkeypatch.setattr(backup, "BACKUP_DIR", tmp_path / "backups")
     monkeypatch.setattr(backup, "_daily_done", None)
 
+    # Cleaned descriptions are remembered per contacts list; a test must not
+    # see names cleaned against another test's list.
+    import clean
+    clean.reset_caches()
+
     if request.node.get_closest_marker("real_data"):
         yield          # deliberately reading the real thing
         return
@@ -77,6 +82,7 @@ def isolate_user_data(request, monkeypatch, tmp_path):
     monkeypatch.setattr(clean, "KNOWN_ZELLE_CONTACTS", [
         "Avery", "Dev", "Jordan Lee", "Maya Ortiz", "Nikhil Sharma", "Riya Kapoor", "Sam Okafor",
     ])
+    clean.reset_caches()
 
     # No learned statement formats unless a test writes one here.
     monkeypatch.setattr(main, "LEARNED_FORMATS_DIR", tmp_path / "learned_formats", raising=False)

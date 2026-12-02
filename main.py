@@ -1780,13 +1780,13 @@ def list_history(_: str = Depends(require_auth)):
     # Totals per upload use the same categories and peer-transfer rule as the
     # dashboard, so a year's uploads add up to that year's months.
     cat_cache, user_rules = load_cache(CACHE_PATH), load_user_rules()
-    universe = _load_all_transactions()
+    known = _classify_universe(_load_all_transactions())
     for path in sorted(HISTORY_DIR.glob("*.json"), reverse=True):
         data = read_json(path)
         _apply_label_date_fallback(data["transactions"], data.get("label", ""))
         apply_saved_categories(data["transactions"], cat_cache, user_rules)
         apply_cc_payment_rule(data["transactions"])
-        _annotate_settle(data["transactions"], universe)
+        _annotate_settle(data["transactions"], known=known)
         meta = _upload_meta(data["transactions"])
         # Prefer the account stored on the upload; fall back to whatever its
         # rows say, for records saved before that was recorded.
@@ -1838,7 +1838,7 @@ def statements_coverage(_: str = Depends(require_auth)):
     from recurring import _parse_date
     today = date_type.today()
     current = today.strftime("%Y-%m")
-    universe = _load_all_transactions()
+    known = _classify_universe(_load_all_transactions())
     cat_cache, user_rules = load_cache(CACHE_PATH), load_user_rules()
 
     cells: dict[tuple[str, str], list[dict]] = {}
@@ -1848,7 +1848,7 @@ def statements_coverage(_: str = Depends(require_auth)):
         _apply_label_date_fallback(txns, data.get("label", ""))
         apply_saved_categories(txns, cat_cache, user_rules)
         apply_cc_payment_rule(txns)
-        _annotate_settle(txns, universe)
+        _annotate_settle(txns, known=known)
         month = _statement_month(data)
         account = data.get("account_name") or next((t.get("account_name") for t in txns if t.get("account_name")), None)
         if not month or not account:
@@ -1984,13 +1984,20 @@ def save_settle_overrides(data: dict) -> None:
     write_json(SETTLE_OVERRIDES_PATH, data)
 
 
-def _annotate_settle(txns: list[dict], universe: Optional[list[dict]] = None) -> list[dict]:
+def _annotate_settle(txns: list[dict], universe: Optional[list[dict]] = None,
+                     known: Optional[dict] = None) -> list[dict]:
     """Stamp Zelle rows with their settle kind, judged against the whole
     history, so every view can total them with settle.contribution and agree
-    with the dashboard and Settle Up."""
-    if universe is None:
+    with the dashboard and Settle Up. A caller annotating statement after
+    statement passes `known` (_classify_universe), so the history is
+    classified once rather than once per statement."""
+    if known is None and universe is None:
         universe = _load_all_transactions()
-    return settle.annotate(txns, load_settle_overrides(), universe=universe)
+    return settle.annotate(txns, load_settle_overrides(), universe=universe, known=known)
+
+
+def _classify_universe(universe: list[dict]) -> dict:
+    return settle.classify(universe, load_settle_overrides())
 
 
 def _cashflow_totals(txns: list[dict]) -> dict:

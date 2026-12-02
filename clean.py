@@ -23,6 +23,7 @@ same as an empty string: such a row can never be cached, because there is
 nothing there to identify.
 """
 
+import functools
 import re
 from pathlib import Path
 
@@ -175,6 +176,15 @@ def _zelle_name(name_part: str) -> str:
     return f"Zelle — {best_match if best_match else name_part.title()}"
 
 
+# Cleaning a description is a pure function of the text and the contacts list
+# (read once at import), and the same few hundred descriptions are cleaned
+# tens of thousands of times a request: once per rule per row on the Rules
+# page. Remembering the answers keeps that from growing with rules × history.
+# reset_caches() is for anything that swaps KNOWN_ZELLE_CONTACTS (the tests).
+_CACHE_SIZE = 65536
+
+
+@functools.lru_cache(maxsize=_CACHE_SIZE)
 def clean_description(raw: str) -> str:
     if _CARD_REF_PREFIX_RE.match(raw):
         return clean_description(_CARD_REF_PREFIX_RE.sub('', raw, count=1))
@@ -359,6 +369,7 @@ def clean_description(raw: str) -> str:
     return s
 
 
+@functools.lru_cache(maxsize=_CACHE_SIZE)
 def merchant_key(raw: str) -> str | None:
     """
     Canonical identity for a merchant: the same resolution as the display name,
@@ -377,3 +388,9 @@ def merchant_key(raw: str) -> str | None:
     if not name or not _has_merchant_name(name):
         return None
     return name.upper()
+
+
+def reset_caches() -> None:
+    """Forget remembered cleanings, after KNOWN_ZELLE_CONTACTS changes."""
+    clean_description.cache_clear()
+    merchant_key.cache_clear()
