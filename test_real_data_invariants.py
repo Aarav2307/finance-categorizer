@@ -331,10 +331,18 @@ def test_history_totals_are_stable():
     # adds $599.21 of spending (purchases less $111.37 of refunds) and no
     # income. Its $233.40 payment is Credit Card Bill on both sides, so it
     # isn't counted twice.
-    assert len(txns) == 1337, f"transaction count moved to {len(txns)}"
-    assert summary["true_spending"] == 89925.41, \
+    #
+    # Re-pinned 2026-12-01 after adding the UWCU bank statement for Nov 2026
+    # (80 rows), proven against its closing balances: Rewards Checking
+    # $362.83, Investor's Advantage $0.00, Savings $5.18, each to the cent.
+    # The 1,337 earlier rows still total exactly 89,925.41 / 44,537.52. The
+    # month adds $665.76 of income (two payroll deposits and a dividend) and
+    # lowers spending by $209.87: Zelle paybacks received for earlier shared
+    # costs exceed what was spent; the rest is transfers between own accounts.
+    assert len(txns) == 1417, f"transaction count moved to {len(txns)}"
+    assert summary["true_spending"] == 89715.54, \
         f"spending moved to {summary['true_spending']}"
-    assert summary["true_income"] == 44537.52, \
+    assert summary["true_income"] == 45203.28, \
         f"income moved to {summary['true_income']}"
 
 
