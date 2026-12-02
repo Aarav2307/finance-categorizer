@@ -150,6 +150,13 @@ async def _lifespan(_app):
     newest = backup.list_backups()
     log.info("Backups: %s (%s)", backup.BACKUP_DIR,
              f"newest {newest[0]['date']:%Y-%m-%d %H:%M}" if newest else "none yet")
+    off_mac = backup.off_mac_status(paths.DATA_DIR)
+    if off_mac:
+        log.warning("Nothing has copied your data off this Mac %s. Time Machine to an "
+                    "external drive covers it (FC_OFF_MAC_CHECK=off if you copy it another way).",
+                    {"none": "yet", "excluded": "(Time Machine excludes the data folder)",
+                     "old": f"since {off_mac.get('last'):%Y-%m-%d}" if off_mac.get("last") else ""}
+                    [off_mac["state"]])
     yield
 
 
@@ -297,8 +304,12 @@ def auth_status():
 @app.get("/storage")
 def storage(_: str = Depends(require_auth)):
     """Whether the data folder is inside a sync service (iCloud Drive,
-    Dropbox…), which would copy it off this Mac."""
-    return {"synced": paths.synced_service(paths.DATA_DIR)}
+    Dropbox…), which would copy it off this Mac; and whether anything copies
+    it to another drive (backup.off_mac_status)."""
+    off_mac = backup.off_mac_status(paths.DATA_DIR)
+    if off_mac and off_mac.get("last"):
+        off_mac = {**off_mac, "last": off_mac["last"].date().isoformat()}
+    return {"synced": paths.synced_service(paths.DATA_DIR), "off_mac": off_mac}
 
 
 @app.post("/register")

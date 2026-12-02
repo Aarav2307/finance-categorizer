@@ -35,12 +35,14 @@ from __future__ import annotations
 import io
 import json
 import os
+import plistlib
 import re
+import subprocess
 import sys
 import tarfile
 import tempfile
 import threading
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -166,6 +168,70 @@ def ensure_daily(sources: Optional[dict[str, Path]] = None,
     path = snapshot("daily", sources, now)
     _daily_done = today
     return path
+
+
+# ── A copy off this Mac ───────────────────────────────────────────────────────
+#
+# BACKUP_DIR is on the same disk as the data: it undoes mistakes, but losing
+# the Mac loses both. Time Machine to an external drive is what covers that
+# (pointing BACKUP_DIR at a drive instead would refuse every delete while the
+# drive is unplugged). This says when that copy isn't happening.
+
+TM_PLIST = Path("/Library/Preferences/com.apple.TimeMachine.plist")
+OFF_MAC_MAX_DAYS = 30
+
+
+def time_machine_last(plist: Optional[Path] = None) -> Optional[datetime]:
+    """When Time Machine last finished a backup to any of its drives, in local
+    time, or None if it never has (or isn't set up)."""
+    try:
+        data = plistlib.loads(Path(plist or TM_PLIST).read_bytes())
+    except (OSError, ValueError, plistlib.InvalidFileException):
+        return None
+    dates = []
+    for dest in data.get("Destinations") or []:
+        if not isinstance(dest, dict):
+            continue
+        dates += [d for d in dest.get("SnapshotDates") or [] if isinstance(d, datetime)]
+        ref = dest.get("ReferenceLocalSnapshotDate")
+        if isinstance(ref, datetime):
+            dates.append(ref)
+    if not dates:
+        return None
+    # plistlib reads dates as naive UTC.
+    return max(dates).replace(tzinfo=timezone.utc).astimezone().replace(tzinfo=None)
+
+
+def time_machine_skips(path: Path) -> bool:
+    """Whether Time Machine's exclusions leave `path` out."""
+    try:
+        out = subprocess.run(["tmutil", "isexcluded", str(path)],
+                             capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return "[Excluded]" in out
+
+
+def off_mac_status(data_dir: Path, now: Optional[datetime] = None) -> Optional[dict]:
+    """
+    None when a recent Time Machine backup covers `data_dir`, or when there's
+    nothing to check (not a Mac, or FC_OFF_MAC_CHECK=off for someone who
+    copies it another way). Otherwise what's wrong:
+      {"state": "none"}                      Time Machine has never backed up
+      {"state": "old", "last": datetime}     not in OFF_MAC_MAX_DAYS days
+      {"state": "excluded"}                  it runs, but skips the data
+    """
+    if sys.platform != "darwin" or os.environ.get("FC_OFF_MAC_CHECK", "").lower() == "off":
+        return None
+    now = now or datetime.now()
+    last = time_machine_last()
+    if last is None:
+        return {"state": "none"}
+    if time_machine_skips(data_dir):
+        return {"state": "excluded"}
+    if now - last > timedelta(days=OFF_MAC_MAX_DAYS):
+        return {"state": "old", "last": last}
+    return None
 
 
 # ── Reading them ──────────────────────────────────────────────────────────────

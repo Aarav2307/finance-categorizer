@@ -255,3 +255,72 @@ def test_the_command_line(capsys):
     assert "1 statements" in capsys.readouterr().out
     assert backup._main(["restore", "nope.tgz"]) == 1
     assert backup._main([]) == 2
+
+
+# ── A copy off this Mac ───────────────────────────────────────────────────────
+# ~/finance-backups shares a disk with the data. The app says when Time
+# Machine isn't keeping a copy on another drive.
+
+import plistlib
+from datetime import timezone
+
+
+def _time_machine(tmp_path, monkeypatch, *utc_dates, excluded=False):
+    plist = tmp_path / "com.apple.TimeMachine.plist"
+    dests = [{"DestinationID": "X", "SnapshotDates": list(utc_dates)}] if utc_dates else []
+    plist.write_bytes(plistlib.dumps({"Destinations": dests}, fmt=plistlib.FMT_BINARY))
+    monkeypatch.setattr(backup, "TM_PLIST", plist)
+    monkeypatch.setattr(backup, "time_machine_skips", lambda _p: excluded)
+    monkeypatch.setattr(backup.sys, "platform", "darwin")
+    monkeypatch.delenv("FC_OFF_MAC_CHECK", raising=False)
+
+
+def _local(utc):
+    return utc.replace(tzinfo=timezone.utc).astimezone().replace(tzinfo=None)
+
+
+def test_time_machine_last_is_its_newest_backup_in_local_time(tmp_path, monkeypatch):
+    older, newer = datetime(2026, 10, 1, 9, 0), datetime(2026, 11, 20, 23, 30)
+    _time_machine(tmp_path, monkeypatch, older, newer)
+    assert backup.time_machine_last() == _local(newer)
+
+
+def test_no_time_machine_backup_says_so(tmp_path, monkeypatch):
+    _time_machine(tmp_path, monkeypatch)
+    assert backup.off_mac_status(tmp_path) == {"state": "none"}
+    monkeypatch.setattr(backup, "TM_PLIST", tmp_path / "missing.plist")      # never set up
+    assert backup.off_mac_status(tmp_path) == {"state": "none"}
+
+
+def test_a_recent_backup_needs_no_note(tmp_path, monkeypatch):
+    last = datetime(2026, 11, 20, 12, 0)
+    _time_machine(tmp_path, monkeypatch, last)
+    assert backup.off_mac_status(tmp_path, now=_local(last) + timedelta(days=30)) is None
+
+
+def test_an_old_backup_names_its_date(tmp_path, monkeypatch):
+    last = datetime(2026, 10, 1, 12, 0)
+    _time_machine(tmp_path, monkeypatch, last)
+    assert backup.off_mac_status(tmp_path, now=_local(last) + timedelta(days=31)) == \
+        {"state": "old", "last": _local(last)}
+
+
+def test_a_backup_that_skips_the_data_folder_does_not_count(tmp_path, monkeypatch):
+    _time_machine(tmp_path, monkeypatch, datetime.now(timezone.utc).replace(tzinfo=None), excluded=True)
+    assert backup.off_mac_status(tmp_path) == {"state": "excluded"}
+
+
+def test_no_note_off_a_mac_or_when_turned_off(tmp_path, monkeypatch):
+    _time_machine(tmp_path, monkeypatch)
+    monkeypatch.setenv("FC_OFF_MAC_CHECK", "off")
+    assert backup.off_mac_status(tmp_path) is None
+    monkeypatch.delenv("FC_OFF_MAC_CHECK")
+    monkeypatch.setattr(backup.sys, "platform", "linux")
+    assert backup.off_mac_status(tmp_path) is None
+
+
+def test_storage_reports_it_to_the_upload_page(tmp_path, monkeypatch):
+    _time_machine(tmp_path, monkeypatch, datetime(2026, 1, 5, 12, 0))
+    client, auth = _client()
+    off = client.get("/storage", headers=auth).json()["off_mac"]
+    assert off == {"state": "old", "last": "2026-01-05"}

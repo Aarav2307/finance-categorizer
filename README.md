@@ -230,6 +230,13 @@ project folder on purpose, and private (folder 0700, files 0600).
 - **Kept:** the newest 60, any before-delete/restore/migration backup from
   the last 90 days, and the newest backup of every month for good, so a
   mistake noticed months later still has something from before it.
+- **Off this Mac:** `~/finance-backups` is on the same disk as your data, so
+  it undoes mistakes but not a lost or broken Mac. Use Time Machine with an
+  external drive (encrypted) for that. The Upload page and the server log say
+  when Time Machine has never backed up, hasn't in 30 days, or skips the data
+  folder. If you copy it some other way, `FC_OFF_MAC_CHECK=off` silences this.
+  Don't point `FC_BACKUP_DIR` at an external drive instead: deletes need a
+  backup first, so they'd be refused whenever the drive is unplugged.
 
 ```bash
 python backup.py list                     # newest first, with statement counts

@@ -53,6 +53,18 @@ function describe(c) {
   return { tone: 'plain', text: `CSV: ${n}. CSV files aren’t checked against anything; use a PDF or QFX if the bank offers one.` }
 }
 
+// Losing this Mac would lose the data unless something copies it to another drive.
+function offMacNote({ state, last }) {
+  if (state === 'excluded') return 'Time Machine is set to skip your data folder, so it has no copy off this Mac. Remove it from the exclusions in Time Machine’s options.'
+  if (state === 'old' && last) {
+    const [y, m, d] = last.split('-').map(Number)
+    const when = new Date(y, m - 1, d)
+    const days = Math.round((Date.now() - when) / 86400000)
+    return `Time Machine last backed up this Mac on ${when.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}, ${days} days ago. Connect its drive so your data has a recent copy off this Mac.`
+  }
+  return 'Nothing copies your data off this Mac, so losing the Mac would lose it. Turn on Time Machine with an external drive.'
+}
+
 export default function UploadScreen({ onUpload, error, accounts = [], blockedUpload = null, onForceUpload,
                                        onDismissBlocked, busy = false, uploading = false, draft = null, onOpenStatements }) {
   const inputRef = useRef(null)
@@ -69,6 +81,7 @@ export default function UploadScreen({ onUpload, error, accounts = [], blockedUp
   const [dragging, setDragging] = useState(false)
   const [fileError, setFileError] = useState('')
   const [synced, setSynced] = useState(null)   // "iCloud Drive" when the data folder syncs
+  const [offMac, setOffMac] = useState(null)   // {state, last}: nothing recent copies the data to another drive
 
   useEffect(() => {
     let cancelled = false
@@ -83,7 +96,11 @@ export default function UploadScreen({ onUpload, error, accounts = [], blockedUp
       }
     }).catch(() => {})
     apiFetch('/history').then(r => r.ok ? r.json() : null).then(d => { if (!cancelled && d?.uploads?.length) setLast(d.uploads[0]) }).catch(() => {})
-    apiFetch('/storage').then(r => r.ok ? r.json() : null).then(d => { if (!cancelled && d?.synced) setSynced(d.synced) }).catch(() => {})
+    apiFetch('/storage').then(r => r.ok ? r.json() : null).then(d => {
+      if (cancelled || !d) return
+      if (d.synced) setSynced(d.synced)
+      if (d.off_mac) setOffMac(d.off_mac)
+    }).catch(() => {})
     return () => { cancelled = true }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
@@ -187,6 +204,7 @@ export default function UploadScreen({ onUpload, error, accounts = [], blockedUp
           Your data folder is inside {synced}, so it&rsquo;s copied off this Mac. Set <code>FC_DATA_DIR</code> to a folder that isn&rsquo;t synced.
         </p>
       )}
+      {offMac && <p className="up-synced" role="note">{offMacNote(offMac)}</p>}
 
       {next.length > 0 && (
         <section className="up-next" aria-label="Statements to add">

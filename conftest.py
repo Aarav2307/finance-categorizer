@@ -32,6 +32,8 @@ def isolate_user_data(request, monkeypatch, tmp_path):
     import backup
     monkeypatch.setattr(backup, "BACKUP_DIR", tmp_path / "backups")
     monkeypatch.setattr(backup, "_daily_done", None)
+    # Nor read this Mac's Time Machine settings: tests that care write their own.
+    monkeypatch.setattr(backup, "TM_PLIST", tmp_path / "no-time-machine.plist")
 
     # Cleaned descriptions are remembered per contacts list; a test must not
     # see names cleaned against another test's list.
