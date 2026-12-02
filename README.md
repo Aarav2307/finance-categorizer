@@ -196,8 +196,9 @@ project folder on purpose, and private (folder 0700, files 0600).
   before writing.
 - **Verified:** each backup is read back before it counts; one that doesn't
   read back is discarded.
-- **Kept:** the newest 60, plus any before-delete/restore/migration backup
-  from the last 90 days.
+- **Kept:** the newest 60, any before-delete/restore/migration backup from
+  the last 90 days, and the newest backup of every month for good, so a
+  mistake noticed months later still has something from before it.
 
 ```bash
 python backup.py list                     # newest first, with statement counts

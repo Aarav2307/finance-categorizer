@@ -202,12 +202,39 @@ def test_old_backups_are_pruned_but_recent_safety_copies_are_kept(monkeypatch):
     now = datetime(2026, 11, 30, 12, 0)
     backup.snapshot("before-delete-statement", now=now - timedelta(days=10))
     backup.snapshot("before-delete-statement", now=now - timedelta(days=200))
+    backup.snapshot("daily", now=now - timedelta(days=199))     # same month, newer
     for d in range(5):
         backup.snapshot("daily", now=now - timedelta(days=5 - d) + timedelta(hours=1))
     reasons = [(b["reason"], (now - b["date"]).days) for b in backup.list_backups()]
-    assert len([r for r in reasons if r[0] == "daily"]) == 3
+    assert len([r for r in reasons if r[0] == "daily" and r[1] < 30]) == 3
     assert ("before-delete-statement", 10) in reasons          # recent safety copy kept
-    assert ("before-delete-statement", 200) not in reasons     # too old
+    assert ("before-delete-statement", 200) not in reasons     # too old, and not its month's newest
+
+
+def test_the_newest_backup_of_each_month_is_kept_for_good(monkeypatch):
+    """The newest 60 reached back only weeks; a mistake found months later
+    needs something from before it."""
+    monkeypatch.setattr(backup, "KEEP_NEWEST", 3)
+    now = datetime(2026, 11, 30, 12, 0)
+    backup.snapshot("daily", now=datetime(2026, 3, 10, 9, 0))
+    backup.snapshot("daily", now=datetime(2026, 3, 28, 9, 0))      # March's newest
+    backup.snapshot("daily", now=datetime(2026, 6, 2, 9, 0))       # June's only
+    for d in range(5):
+        backup.snapshot("daily", now=now - timedelta(days=5 - d))
+    kept = {b["date"].strftime("%Y-%m-%d") for b in backup.list_backups()}
+    assert "2026-03-28" in kept and "2026-06-02" in kept
+    assert "2026-03-10" not in kept
+    assert len([k for k in kept if k.startswith("2026-11")]) == 3
+
+
+def test_an_archive_is_never_pruned(monkeypatch):
+    monkeypatch.setattr(backup, "KEEP_NEWEST", 1)
+    now = datetime(2026, 11, 30, 12, 0)
+    backup.snapshot("archive-history-copy", now=datetime(2026, 8, 1, 9, 0))
+    backup.snapshot("daily", now=datetime(2026, 8, 20, 9, 0))      # August's newest
+    for d in range(3):
+        backup.snapshot("daily", now=now - timedelta(days=3 - d))
+    assert "archive-history-copy" in {b["reason"] for b in backup.list_backups()}
 
 
 # ── The damaged-file message tells the truth ─────────────────────────────────

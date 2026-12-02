@@ -19,6 +19,9 @@ Now:
     python backup.py now                take one now
     python backup.py restore NAME       bring one back
 
+Kept: the newest 60, every before-* backup for 90 days, the newest backup of
+every month for good, and every archive-* backup for good.
+
 Backups go to ~/finance-backups (or $FC_BACKUP_DIR): outside the project, so a
 `git clean` or a sync tool acting on the project folder can't take them along.
 They hold financial data, so the folder is 0700 and each file 0600.
@@ -212,11 +215,23 @@ def list_backups() -> list[dict]:
 
 
 def prune(now: Optional[datetime] = None) -> list[str]:
-    """Keep the newest KEEP_NEWEST, plus every recent before-* backup."""
+    """
+    Keep the newest KEEP_NEWEST, every recent before-* backup, the newest
+    backup of each calendar month, and every archive-* backup.
+
+    The newest 60 alone reached back only weeks (a daily backup plus one
+    before most changes), so a mistake noticed months later had nothing from
+    before it. One per month is a few dozen KB each; archives are copies
+    brought in from elsewhere and are never taken away.
+    """
     now = now or datetime.now()
     removed = []
-    for i, b in enumerate(list_backups()):
-        if i < KEEP_NEWEST:
+    months_kept: set[str] = set()
+    for i, b in enumerate(list_backups()):          # newest first
+        month = b["date"].strftime("%Y%m")
+        newest_of_month = month not in months_kept
+        months_kept.add(month)
+        if i < KEEP_NEWEST or newest_of_month or b["reason"].startswith("archive-"):
             continue
         if b["reason"].startswith("before-") and now - b["date"] < timedelta(days=KEEP_BEFORE_DAYS):
             continue
