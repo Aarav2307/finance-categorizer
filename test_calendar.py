@@ -52,6 +52,19 @@ def test_an_account_missing_this_months_statement_is_named():
     assert client.get("/dashboard/calendar?month=2026-11", headers=auth).json()["missing_accounts"] == ["UWCU"]
 
 
+def test_the_month_still_running_is_not_missing_anything():
+    # Its statements come out after it ends; on the 2nd of the month, warning
+    # that they're missing was a false alarm on the first screen.
+    from datetime import date
+    today = date.today()
+    this = f"{today.year}-{today.month:02d}"
+    py, pm = (today.year - 1, 12) if today.month == 1 else (today.year, today.month - 1)
+    _statement("1", "Bank", [(f"{pm:02d}/05/{py}", "RENT", -900.0, "Housing")])
+    client, auth = _client()
+    assert client.get(f"/dashboard/calendar?month={this}", headers=auth).json()["missing_accounts"] == []
+    assert client.get(f"/dashboard/calendar?month={py}-{pm:02d}", headers=auth).json()["missing_accounts"] == []
+
+
 def test_an_uploaded_empty_month_is_not_missing():
     _statement("1", "Chase", [("02/05/2026", "COFFEE", -3.68, "Dining")])
     _statement("2", "Chase", [], label="Chase Mar 2026", empty=True)

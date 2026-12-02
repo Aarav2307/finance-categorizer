@@ -157,7 +157,7 @@ One bar on every page: Month, Statements, Merchants, Review (with a red count wh
 ### Calendar dashboard (`DashboardView.jsx`)
 - **Year strip:** twelve months, each a mini heat calendar aligned to weekdays, with its total. Click to switch; the current month has a red outline. Scrolls sideways under 1100px.
 - **Header:** the month in Display type, steppers (and ← / → keys), one sentence of summary, then Spent / Income / Net as small outlined pills. Spent and Income are buttons that list their transactions. These replaced the three stat tiles.
-- **Missing statement notice:** amber, names the accounts with no statement for the month (from `/dashboard/calendar`).
+- **Missing statement notice:** amber, names the accounts with no statement for the month (from `/dashboard/calendar`), only once the month has ended. A month still running has no statements yet; flagging it would make amber a false alarm early every month.
 - **Calendar:** 7 columns, 88px days (54px on phones). Each day is a button labelled with date and amount; clicking lists that day's transactions below. Future days in the current month are dashed.
 - **Sidebar:** Where it went (click a category to narrow the calendar to it), Coming up, Price changes, Stopped charging, Settle up. Each is a heading over a rule, never a card.
 

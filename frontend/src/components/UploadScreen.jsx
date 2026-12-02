@@ -32,7 +32,9 @@ function nextUp(coverage) {
   return items.sort((x, y) => order[x.kind] - order[y.kind] || (x.month || '').localeCompare(y.month || '')).slice(0, 5)
 }
 
-const STATUS = { first: 'First statement', missing: 'Missing', due: 'Due' }
+// A month still running has no statement yet: listed so it can be picked
+// once it's out, but not counted as one to add (Statements says the same).
+const STATUS = { first: 'First statement', missing: 'Missing', due: 'Not out yet' }
 
 // What the file check found, in one line, and whether it's good news.
 function describe(c) {
@@ -135,6 +137,7 @@ export default function UploadScreen({ onUpload, error, accounts = [], blockedUp
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  const toAdd = next.filter(i => i.kind !== 'due').length
   const accountName = account === 'NEW' ? newName.trim() : account
   const accountType = account === 'NEW' ? newType : (accounts.find(a => a.name === account)?.type || '')
   const period = target?.month || (check && !check.state ? check.period : null)
@@ -195,8 +198,8 @@ export default function UploadScreen({ onUpload, error, accounts = [], blockedUp
     <div className="up-page">
       <h1 className="st-title">Upload statement</h1>
       <p className="st-lede">
-        {next.length > 0
-          ? <><b>{next.length} statement{next.length === 1 ? '' : 's'} to add.</b> Each one is checked before it&rsquo;s saved.</>
+        {toAdd > 0
+          ? <><b>{toAdd} statement{toAdd === 1 ? '' : 's'} to add.</b> Each one is checked before it&rsquo;s saved.</>
           : 'Each statement is checked before it’s saved.'}
       </p>
       {synced && (

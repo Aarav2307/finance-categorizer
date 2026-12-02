@@ -3204,7 +3204,12 @@ def get_dashboard_calendar(month: str = Query(...), _: str = Depends(require_aut
     def expected(acct: str) -> bool:
         s = settings.get(acct, {})
         return s.get("in_use", True) and f"{y}-{m:02d}" not in s.get("no_statement_months", [])
-    missing = sorted(a for a, ms in covered.items() if prev in ms and (y, m) not in ms and expected(a))
+    # A month that hasn't ended has no statements yet, so nothing is missing
+    # from it: Statements calls it "due". Warning there taught people to ignore
+    # the one warning colour, early in every month.
+    month_over = (y, m) < (today.year, today.month)
+    missing = sorted(a for a, ms in covered.items()
+                     if month_over and prev in ms and (y, m) not in ms and expected(a))
 
     return {
         "months": [
