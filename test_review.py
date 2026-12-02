@@ -104,6 +104,49 @@ def test_confirm_all_only_confirms_what_the_page_showed_and_undoes_together():
     assert set(_queue(client, auth)) == {"ZZZ UNKNOWN SHOP", "QQQ PAYROLL CO"}
 
 
+def test_confirm_all_saves_a_category_picked_but_not_yet_saved():
+    # Picking Dining for a merchant and then confirming all used to save the
+    # AI's guess: the pick was never sent.
+    _setup()
+    client, auth = _client()
+    r = client.post("/review/confirm-all", headers=auth, json={
+        "keys": ["ZZZ UNKNOWN SHOP", "QQQ PAYROLL CO"], "changes": {"ZZZ UNKNOWN SHOP": "Dining"}}).json()
+    assert r["confirmed"] == ["QQQ PAYROLL CO"] and r["changed"] == ["ZZZ UNKNOWN SHOP"]
+    cache = json.loads(main.CACHE_PATH.read_text())
+    assert cache["ZZZ UNKNOWN SHOP"]["category"] == "Dining"
+    assert cache["QQQ PAYROLL CO"] == "Income"
+    assert _queue(client, auth) == {}
+    # It was a correction, so it's logged and shows under Recently decided.
+    log = json.loads(main.CORRECTIONS_LOG_PATH.read_text())
+    assert [(e["key"], e["predicted"], e["corrected"]) for e in log] == [("ZZZ UNKNOWN SHOP", "Shopping", "Dining")]
+    recent = client.get("/review-queue", headers=auth).json()["recent"]
+    assert [(d["key"], d["to"]) for d in recent] == [("ZZZ UNKNOWN SHOP", "Dining")]
+
+    # One Undo puts back both, and removes the logged correction.
+    client.post("/review/undo", headers=auth, json={"previous": r["previous"], "logged_at": r["logged_at"]})
+    assert set(_queue(client, auth)) == {"ZZZ UNKNOWN SHOP", "QQQ PAYROLL CO"}
+    assert json.loads(main.CORRECTIONS_LOG_PATH.read_text()) == []
+
+
+def test_a_pick_equal_to_the_guess_is_a_plain_confirmation():
+    _setup()
+    client, auth = _client()
+    r = client.post("/review/confirm-all", headers=auth, json={
+        "keys": ["ZZZ UNKNOWN SHOP"], "changes": {"ZZZ UNKNOWN SHOP": "Shopping"}}).json()
+    assert r["confirmed"] == ["ZZZ UNKNOWN SHOP"] and r["changed"] == [] and r["logged_at"] is None
+    assert json.loads(main.CORRECTIONS_LOG_PATH.read_text()) == []
+
+
+def test_an_unknown_picked_category_saves_nothing():
+    _setup()
+    client, auth = _client()
+    before = main.CACHE_PATH.read_text()
+    r = client.post("/review/confirm-all", headers=auth, json={
+        "keys": ["ZZZ UNKNOWN SHOP", "QQQ PAYROLL CO"], "changes": {"ZZZ UNKNOWN SHOP": "Snacks"}})
+    assert r.status_code == 400
+    assert main.CACHE_PATH.read_text() == before
+
+
 def test_recently_decided_shows_one_line_per_merchant_with_its_category_now():
     _setup(log=[
         {"key": "TACO BELL", "predicted": "Shopping", "corrected": "Groceries", "at": "2026-10-01T00:00:00"},

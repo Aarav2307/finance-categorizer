@@ -2244,24 +2244,44 @@ class ConfirmAllPayload(BaseModel):
     # The merchants the page showed. Anything that arrived in the queue since
     # isn't confirmed by a click that never saw it.
     keys: list[str]
+    # Categories picked on the page but not yet saved, by merchant key. They
+    # used to be dropped: a merchant you'd set to Dining was confirmed as the
+    # AI's guess. Each is saved and logged as a correction, as its own Save
+    # button would.
+    changes: dict[str, str] = {}
 
 
 @app.post("/review/confirm-all")
 def confirm_all(payload: ConfirmAllPayload, _: str = Depends(require_auth)):
-    """Accept the AI's guess for each listed merchant still waiting."""
+    """Accept the AI's guess for each listed merchant still waiting, or the
+    category picked for it on the page."""
+    bad = sorted(c for c in payload.changes.values() if c not in ALLOWED)
+    if bad:
+        raise HTTPException(400, f"Category must be one of: {', '.join(sorted(ALLOWED))}")
     queue = {g["key"]: g for g in get_review_queue()["pending"]}
     cache = load_cache(CACHE_PATH)
-    previous, confirmed = {}, []
+    previous, confirmed, changed = {}, [], []
+    logged_at = datetime.now().isoformat(timespec="seconds")
     for key in payload.keys:
         g = queue.get(key)
         # Raw-text groups have no merchant to save an answer under.
         if not g or g["category"] not in ALLOWED or merchant_key(g["description"]) != key:
             continue
         previous[key] = cache.get(key)
-        cache[key] = g["category"]
-        confirmed.append(key)
+        pick = payload.changes.get(key)
+        if pick and pick != g["category"]:
+            cache[key] = {"category": pick, "source": "user_correction", "confidence": 1.0}
+            # One timestamp for the whole click, so one Undo removes every line.
+            append_correction({"key": key, "description": g["description"], "predicted": g["category"],
+                               "corrected": pick, "source": "llm", "confidence": g.get("confidence"),
+                               "at": logged_at, "origin": "logged"})
+            changed.append(key)
+        else:
+            cache[key] = g["category"]
+            confirmed.append(key)
     save_cache(CACHE_PATH, cache)
-    return {"confirmed": confirmed, "previous": previous}
+    return {"confirmed": confirmed, "changed": changed, "previous": previous,
+            "logged_at": logged_at if changed else None}
 
 
 class UndoPayload(BaseModel):

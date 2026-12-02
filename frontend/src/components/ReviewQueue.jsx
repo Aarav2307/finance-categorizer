@@ -203,11 +203,27 @@ export default function ReviewQueue({ onResolved }) {
               { previous: { [r.key]: r.previous ?? null }, logged_at: r.logged_at ?? null })
   })
 
+  // Categories picked but not yet saved go with it: a merchant set to Dining
+  // is saved as Dining, not quietly confirmed as the AI's guess.
+  const changesIn = groups => Object.fromEntries(groups
+    .filter(g => picked[g.key] && picked[g.key] !== g.category)
+    .map(g => [g.key, picked[g.key]]))
+
   const confirmAll = groups => run('all', async () => {
-    const r = await send('/review/confirm-all', { keys: groups.map(g => g.key) })
-    const n = r.confirmed.length
-    showToast(`${n} merchant${n === 1 ? '' : 's'} confirmed as guessed`, { previous: r.previous })
+    const r = await send('/review/confirm-all', { keys: groups.map(g => g.key), changes: changesIn(groups) })
+    setPicked(p => { const n = { ...p }; for (const g of groups) delete n[g.key]; return n })
+    const n = r.confirmed.length, c = r.changed?.length ?? 0
+    const parts = [n && `${n} merchant${n === 1 ? '' : 's'} confirmed as guessed`, c && `${c} saved as you picked`].filter(Boolean)
+    showToast(parts.join(', ') || 'Nothing left to confirm', { previous: r.previous, logged_at: r.logged_at ?? null })
   })
+
+  // What a bulk button will do, in its own words.
+  const bulkLabel = (groups, all) => {
+    const c = Object.keys(changesIn(groups)).length
+    const n = groups.length
+    if (!c) return all ? 'Confirm all as guessed' : `Confirm ${n === 1 ? 'it' : `these ${n}`} as guessed`
+    return `Save ${n === 1 ? 'it' : `${all ? 'all ' : 'these '}${n}`}, ${c} as you picked`
+  }
 
   const undo = useCallback(() => {
     if (!toast?.undo) return
@@ -291,7 +307,7 @@ export default function ReviewQueue({ onResolved }) {
           </p>
         </div>
         {!staged && pending.length > 1 && (
-          <button type="button" className="st-btn" disabled={!!busy} onClick={() => confirmAll(pending)}>Confirm all as guessed</button>
+          <button type="button" className="st-btn" disabled={!!busy} onClick={() => confirmAll(pending)}>{bulkLabel(pending, true)}</button>
         )}
       </div>
 
@@ -326,7 +342,7 @@ export default function ReviewQueue({ onResolved }) {
                 <h2 id="rv-rest-h">Everything else</h2>
                 <span>{plural(rest.length, 'merchant')} · {fmtMoney(restMoney)}</span>
                 <button type="button" className={`st-btn rv-rest-all${first.length ? '' : ' primary'}`} disabled={!!busy} onClick={() => confirmAll(rest)}>
-                  Confirm {rest.length === 1 ? 'it' : `these ${rest.length}`} as guessed
+                  {bulkLabel(rest, false)}
                 </button>
               </div>
               <QueueList groups={rest} offset={first.length} label="Everything else" q={q} />
