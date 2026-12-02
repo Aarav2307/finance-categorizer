@@ -132,7 +132,44 @@ def test_accounts_are_reported_so_a_row_can_be_found(queue):
 
 def test_an_empty_queue_is_not_an_error(queue):
     q = queue([_txn("A", "Dining", needs_review=False)])
-    assert q == {"pending": [], "count": 0, "descriptions": 0, "recent": []}
+    assert q == {"pending": [], "count": 0, "descriptions": 0, "start": None, "recent": []}
+
+
+# ── Where a long queue starts ─────────────────────────────────────────────────
+
+def _many(amounts):
+    return [_txn(f"MERCHANT {chr(65 + i)}", "Dining", amount=a) for i, a in enumerate(amounts)]
+
+
+def test_a_short_queue_has_no_starting_set(queue):
+    """Ten or fewer merchants is already a short review."""
+    assert queue(_many([-5.0] * 10))["start"] is None
+
+
+def test_a_long_queue_starts_with_the_fewest_merchants_holding_most_of_the_money(queue):
+    q = queue(_many([-500.0, -400.0, -50.0] + [-1.0] * 10))
+    # 500 + 400 = 900 of 960: past 90% with two.
+    assert q["start"] == {"keys": ["MERCHANT A", "MERCHANT B"], "money": 900.0, "total_money": 960.0}
+
+
+def test_money_in_counts_as_much_as_money_out(queue):
+    """A mislabelled deposit misstates income as badly as a mislabelled
+    charge misstates spending."""
+    q = queue(_many([-10.0] * 10 + [800.0]))
+    assert q["start"]["keys"][0] == "MERCHANT K"
+
+
+def test_the_starting_set_is_capped_at_ten(queue):
+    q = queue(_many([-10.0] * 30))
+    assert len(q["start"]["keys"]) == 10
+    assert q["start"]["money"] == 100.0
+
+
+def test_a_merchant_with_a_refund_still_counts_all_its_money(queue):
+    txns = _many([-1.0] * 11) + [_txn("MERCHANT A", "Dining", amount=-300.0),
+                                  _txn("MERCHANT A", "Dining", amount=300.0)]
+    q = queue(txns)
+    assert q["start"]["keys"][0] == "MERCHANT A"
 
 
 # ── The tuition symmetry ──────────────────────────────────────────────────────

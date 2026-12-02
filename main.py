@@ -2101,12 +2101,14 @@ def get_review_queue(_: str = Depends(require_auth)):
             "confidence":   t.get("confidence"),
             "count":        0,
             "total":        0.0,
+            "money":        0.0,
             "accounts":     set(),
             "last_seen":    None,
             "transactions": [],
         })
         g["count"] += 1
         g["total"] = round(g["total"] + float(t.get("amount", 0)), 2)
+        g["money"] = round(g["money"] + abs(float(t.get("amount", 0))), 2)
         if t.get("account_name"):
             g["accounts"].add(t["account_name"])
         d = str(t.get("date") or "")
@@ -2125,7 +2127,32 @@ def get_review_queue(_: str = Depends(require_auth)):
         out.append(g)
     out.sort(key=lambda g: (-g["count"], -abs(g["total"])))
     return {"pending": out, "count": sum(g["count"] for g in out), "descriptions": len(out),
-            "recent": _recent_decisions(log, rows)}
+            "start": _review_start(out), "recent": _recent_decisions(log, rows)}
+
+
+# A new user's first statements leave a hundred or more guesses, far more than
+# anyone will confirm one by one. The money isn't spread evenly: in real data
+# the ten largest held 97% of it. So the page asks for those first.
+START_MAX = 10
+START_SHARE = 0.9
+
+
+def _review_start(groups: list) -> dict | None:
+    """The fewest merchants (at most START_MAX) holding START_SHARE of the
+    money waiting, largest first. None when the whole queue is already that
+    short, or holds no money to rank by."""
+    if len(groups) <= START_MAX:
+        return None
+    total = sum(g["money"] for g in groups)
+    if total <= 0:
+        return None
+    keys, money = [], 0.0
+    for g in sorted(groups, key=lambda g: -g["money"]):
+        keys.append(g["key"])
+        money += g["money"]
+        if len(keys) == START_MAX or money >= START_SHARE * total:
+            break
+    return {"keys": keys, "money": round(money, 2), "total_money": round(total, 2)}
 
 
 # Offered when your past corrections say nothing about a guess. Money in and

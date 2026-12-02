@@ -57,6 +57,9 @@ export default function App() {
   const [blockedUpload, setBlockedUpload] = useState(null)
   const [emptyStatement, setEmptyStatement] = useState(false)
   const [reviewCount, setReviewCount] = useState(0)
+  // The merchants worth reviewing first, when the queue is long: shown after
+  // an upload so a first statement's hundred guesses have a place to start.
+  const [reviewStart, setReviewStart] = useState(null)
   const [accounts, setAccounts] = useState([])
   const [orphanedUploads, setOrphanedUploads] = useState([])
   const [chartFilter, setChartFilter] = useState(null)
@@ -143,6 +146,8 @@ export default function App() {
       const res = await apiFetch('/review-queue')
       const data = await res.json()
       setReviewCount(data.count || 0)
+      setReviewStart(data.start ? { n: data.start.keys.length, of: data.descriptions,
+        share: Math.floor((100 * data.start.money) / data.start.total_money) } : null)
     } catch { /* a missing count must never block the dashboard */ }
   }
 
@@ -593,6 +598,13 @@ export default function App() {
         </button>
         {uploadLabel && <h1 className="upload-label">{uploadLabel}</h1>}
         <UploadNotice notice={uploadNotice} />
+        {resultsFrom === 'upload' && reviewStart && (
+          <p className="results-review">
+            The AI categorized {reviewStart.of} merchants you haven&rsquo;t confirmed. {reviewStart.n} of them
+            hold {reviewStart.share}% of the money.{' '}
+            <button type="button" className="cal-inline-link" onClick={() => navigate('review')}>Review those first</button>
+          </p>
+        )}
         <motion.div
           key={uploadLabel}
           initial={{ opacity: 0, y: 10 }}

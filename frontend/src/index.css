@@ -567,6 +567,8 @@ body {
 }
 .results-nav-actions { display: flex; gap: 1rem; align-items: center; }
 .results-content { display: flex; flex-direction: column; gap: 1.5rem; }
+.results-review { margin: 0 0 1.25rem; font-size: 0.875rem; color: var(--text-secondary); }
+.results-review .cal-inline-link { font-size: inherit; }
 .upload-label {
   font-family: var(--font-display);
   font-size: 1.6rem; font-weight: 600; letter-spacing: -0.015em;
@@ -2034,6 +2036,10 @@ select option { background: var(--bg-elevated); color: var(--text-primary); }
 .rv-txn-raw { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rv-txn > span:last-child { color: var(--text-primary); font-weight: 600; }
 .rv-txn > span.spend:last-child { color: var(--spend); }
+.rv-section { margin-top: 2.25rem; }
+.rv-section .cal-section-head { align-items: center; }
+.rv-section .rv-queue, .rv-section .rv-empty { margin-top: 0.9rem; }
+.rv-rest-all { margin-left: auto; padding: 0.35rem 0.8rem; font-size: 0.82rem; }
 .rv-keys { margin-top: 0.75rem; font-size: 0.78rem; color: var(--text-muted); }
 .rv-keys span { display: inline-block; width: 0.9rem; }
 
@@ -2069,6 +2075,8 @@ select option { background: var(--bg-elevated); color: var(--text-primary); }
   .rv-pick, .rv-txns { margin-left: 0; }
   .rv-confirm { margin-left: 0; width: 100%; }
   .rv-keys { display: none; }
+  .rv-section .cal-section-head { flex-wrap: wrap; }
+  .rv-rest-all { margin-left: 0; width: 100%; }
   .rv-txn { grid-template-columns: 5.5rem minmax(0, 1fr) auto; }
   .rv-recent-table, .rv-recent-table tbody { display: block; }
   .rv-recent-table tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.15rem 0.75rem; padding: 0.6rem 0; border-bottom: 1px solid var(--border); }

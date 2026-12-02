@@ -9,6 +9,10 @@ import { fmtMoney } from '../format'
 // page is built for getting through the queue: the guess is pre-selected,
 // the categories you usually move it to are one key away, and every decision
 // can be undone from the toast.
+//
+// A long queue (a new user's first statements) starts with the few merchants
+// that hold most of the money: settle those and the rest is small change you
+// can confirm as guessed in one click.
 
 async function send(url, body) {
   const res = await apiFetch(url, {
@@ -113,6 +117,32 @@ function Item({ g, picked, onPick, onConfirm, focused, onFocus, open, onToggle, 
   )
 }
 
+// One run of the queue. `offset` is where it starts in the whole queue, so
+// focus and the arrow keys carry on across sections.
+function QueueList({ groups, offset, label, q }) {
+  return (
+    <ul className="rv-queue" aria-label={label}>
+      {groups.map((g, j) => {
+        const i = offset + j
+        return (
+          <Item
+            key={g.key} g={g}
+            itemRef={el => { q.itemRefs.current[i] = el }}
+            picked={q.picked[g.key]}
+            onPick={c => { q.setFocus(i); q.setPicked(p => ({ ...p, [g.key]: c })) }}
+            onConfirm={c => q.resolve(g, c)}
+            focused={i === q.focusIdx}
+            onFocus={() => q.setFocus(i)}
+            open={!!q.open[g.key]}
+            onToggle={() => q.setOpen(o => ({ ...o, [g.key]: !o[g.key] }))}
+            busy={q.busy === g.key || q.busy === 'all'}
+          />
+        )
+      })}
+    </ul>
+  )
+}
+
 export default function ReviewQueue({ onResolved }) {
   const [data, setData] = useState(null)
   const [failed, setFailed] = useState(false)
@@ -123,19 +153,29 @@ export default function ReviewQueue({ onResolved }) {
   const [busy, setBusy] = useState(null)
   const [toast, setToast] = useState(null)       // { text, undo: {previous, logged_at} }
   const [changing, setChanging] = useState(null) // key of a recent decision being changed
+  // The starting set as first loaded, held for the visit: recomputed after
+  // every decision it would slide to the next ten and never be finished.
+  // false means the queue was short when the page opened.
+  const [start, setStart] = useState(null)
   const itemRefs = useRef([])
   const toastTimer = useRef(null)
   const reduce = useReducedMotion()
 
   const load = useCallback(() => apiFetch('/review-queue')
     .then(r => { if (!r.ok) throw new Error(); return r.json() })
-    .then(d => { setData(d); setFailed(false); onResolved?.(d.count) })
+    .then(d => { setData(d); setStart(s => s ?? (d.start || false)); setFailed(false); onResolved?.(d.count) })
     .catch(() => setFailed(true)), [onResolved])
 
   useEffect(() => { load() }, [load])
   useEffect(() => () => clearTimeout(toastTimer.current), [])
 
-  const pending = data?.pending ?? []
+  const queue = data?.pending ?? []
+  const startKeys = start ? start.keys : []
+  const byKey = new Map(queue.map(g => [g.key, g]))
+  const first = startKeys.map(k => byKey.get(k)).filter(Boolean)
+  const rest = queue.filter(g => !startKeys.includes(g.key))
+  // Rendered order, which the arrow keys follow.
+  const pending = [...first, ...rest]
   const focusIdx = Math.min(focus, Math.max(pending.length - 1, 0))
 
   function showToast(text, undo) {
@@ -163,8 +203,8 @@ export default function ReviewQueue({ onResolved }) {
               { previous: { [r.key]: r.previous ?? null }, logged_at: r.logged_at ?? null })
   })
 
-  const confirmAll = () => run('all', async () => {
-    const r = await send('/review/confirm-all', { keys: pending.map(g => g.key) })
+  const confirmAll = groups => run('all', async () => {
+    const r = await send('/review/confirm-all', { keys: groups.map(g => g.key) })
     const n = r.confirmed.length
     showToast(`${n} merchant${n === 1 ? '' : 's'} confirmed as guessed`, { previous: r.previous })
   })
@@ -229,19 +269,29 @@ export default function ReviewQueue({ onResolved }) {
   if (!data) return <div className="rv-page"><h1 className="st-title">Review</h1><p className="st-lede">Loading…</p></div>
 
   const { count, recent = [] } = data
+
+  const q = { itemRefs, picked, setPicked, setFocus, resolve, focusIdx, open, setOpen, busy }
+  const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
+  // Rounded down, so the largest never claim a share they don't hold.
+  const share = start ? Math.floor((100 * start.money) / start.total_money) : 0
+  const restMoney = rest.reduce((sum, g) => sum + g.money, 0)
+  const staged = start && pending.length > 0
+
   return (
     <div className="rv-page">
       <div className="rv-top">
         <div>
           <h1 className="st-title">Review</h1>
           <p className="st-lede">
-            {pending.length
-              ? <><b>{pending.length} merchant{pending.length === 1 ? '' : 's'}, {count} transaction{count === 1 ? '' : 's'}</b> the AI categorized. Confirm or change each; the answer is saved for that merchant everywhere.</>
-              : 'Every category the AI chose has been confirmed.'}
+            {!pending.length
+              ? 'Every category the AI chose has been confirmed.'
+              : staged && first.length
+                ? <><b>{plural(pending.length, 'merchant')}, {plural(count, 'transaction')}</b> the AI categorized. {first.length === startKeys.length ? `${startKeys.length} of them hold ${share}% of the money, so start there.` : `Start with the largest; ${first.length} of them are left.`} Each answer is saved for that merchant everywhere.</>
+                : <><b>{plural(pending.length, 'merchant')}, {plural(count, 'transaction')}</b> the AI categorized. Confirm or change each; the answer is saved for that merchant everywhere.</>}
           </p>
         </div>
-        {pending.length > 1 && (
-          <button type="button" className="st-btn" disabled={!!busy} onClick={confirmAll}>Confirm all as guessed</button>
+        {!staged && pending.length > 1 && (
+          <button type="button" className="st-btn" disabled={!!busy} onClick={() => confirmAll(pending)}>Confirm all as guessed</button>
         )}
       </div>
 
@@ -249,22 +299,39 @@ export default function ReviewQueue({ onResolved }) {
 
       {pending.length > 0 ? (
         <>
-          <ul className="rv-queue" aria-label="Waiting for review">
-            {pending.map((g, i) => (
-              <Item
-                key={g.key} g={g}
-                itemRef={el => { itemRefs.current[i] = el }}
-                picked={picked[g.key]}
-                onPick={c => { setFocus(i); setPicked(p => ({ ...p, [g.key]: c })) }}
-                onConfirm={c => resolve(g, c)}
-                focused={i === focusIdx}
-                onFocus={() => setFocus(i)}
-                open={!!open[g.key]}
-                onToggle={() => setOpen(o => ({ ...o, [g.key]: !o[g.key] }))}
-                busy={busy === g.key || busy === 'all'}
-              />
-            ))}
-          </ul>
+          {!staged && <QueueList groups={pending} offset={0} label="Waiting for review" q={q} />}
+          {staged && (
+            <section className="rv-section" aria-labelledby="rv-start-h">
+              <div className="cal-section-head">
+                <h2 id="rv-start-h">Start with the largest {startKeys.length}</h2>
+                <span>{share}% of the money waiting · {startKeys.length - first.length} of {startKeys.length} done</span>
+              </div>
+              {first.length > 0 ? <QueueList groups={first} offset={0} label={`The largest ${startKeys.length}`} q={q} /> : (
+                <div className="rv-empty rv-settled">
+                  <span className="rv-tick" aria-hidden="true">✓</span>
+                  <div>
+                    <b>The largest {startKeys.length} are settled.</b>
+                    <span>
+                      They held {share}% of the money. The {plural(rest.length, 'merchant')} left
+                      hold {fmtMoney(restMoney)} between them: confirm them as guessed, or go through them below.
+                    </span>
+                  </div>
+                </div>
+              )}
+            </section>
+          )}
+          {staged && rest.length > 0 && (
+            <section className="rv-section" aria-labelledby="rv-rest-h">
+              <div className="cal-section-head">
+                <h2 id="rv-rest-h">Everything else</h2>
+                <span>{plural(rest.length, 'merchant')} · {fmtMoney(restMoney)}</span>
+                <button type="button" className={`st-btn rv-rest-all${first.length ? '' : ' primary'}`} disabled={!!busy} onClick={() => confirmAll(rest)}>
+                  Confirm {rest.length === 1 ? 'it' : `these ${rest.length}`} as guessed
+                </button>
+              </div>
+              <QueueList groups={rest} offset={first.length} label="Everything else" q={q} />
+            </section>
+          )}
           <p className="rv-keys">
             <kbd>↑</kbd> <kbd>↓</kbd> move <span /> <kbd>↵</kbd> confirm <span /> <kbd>1</kbd>–<kbd>{Math.min(4, 1 + (pending[focusIdx]?.alternatives.length ?? 0))}</kbd> pick a category <span /> <kbd>U</kbd> undo <span /> click a name to see its transactions
           </p>
