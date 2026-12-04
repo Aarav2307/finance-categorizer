@@ -275,14 +275,14 @@ function StatementDetail({ s, onView, onDelete, onRename }) {
       ) : mode === 'delete' ? (
         <div className="st-actions">
           <span className="st-confirm">Delete this statement? A backup is kept.</span>
-          <button type="button" className="st-btn danger-solid" disabled={busy} onClick={() => run(() => onDelete(s.id))}>{busy ? 'Deleting…' : 'Delete'}</button>
+          <button type="button" className="st-btn danger-solid" disabled={busy} onClick={() => run(() => onDelete(s.id))}>{busy ? 'Deleting…' : 'Delete statement'}</button>
           <button type="button" className="st-btn" onClick={() => setMode(null)}>Cancel</button>
         </div>
       ) : (
         <div className="st-actions">
           <button type="button" className="st-btn primary" onClick={() => onView(s.id)}>Open statement</button>
           <button type="button" className="st-btn" onClick={() => setMode('rename')}>Rename</button>
-          <button type="button" className="st-btn danger" onClick={() => setMode('delete')}>Delete…</button>
+          <button type="button" className="st-btn" onClick={() => setMode('delete')}>Delete statement…</button>
         </div>
       )}
       {error && <p className="label-edit-error" role="alert">{error}</p>}

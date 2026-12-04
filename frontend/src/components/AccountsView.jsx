@@ -109,7 +109,7 @@ function AccountRow({ a, months, maxShade, unknown, onUpdateCycle, onSetInUse, o
         {confirming ? (
           <div className="ac-confirm" role="group" aria-label={`Remove ${a.name}`}>
             <span>Remove {a.name}? Its statements are kept.</span>
-            <button type="button" className="st-btn danger-solid ru-sm" onClick={remove} disabled={removing}>{removing ? 'Removing…' : 'Remove'}</button>
+            <button type="button" className="st-btn danger-solid ru-sm" onClick={remove} disabled={removing}>{removing ? 'Removing…' : 'Remove account'}</button>
             <button type="button" className="st-btn ru-sm" onClick={() => setConfirming(false)} disabled={removing}>Cancel</button>
             {error && <span className="ac-error" role="alert">{error}</span>}
           </div>
@@ -119,7 +119,7 @@ function AccountRow({ a, months, maxShade, unknown, onUpdateCycle, onSetInUse, o
               title={a.in_use ? 'A closed or unused account: its later months stop showing as missing on Statements' : 'Expect new statements again'}>
               {a.in_use ? 'Not in use' : 'Back in use'}
             </button>
-            <button type="button" className="cal-inline-link ac-remove" onClick={() => setConfirming(true)}>Remove</button>
+            <button type="button" className="cal-inline-link" onClick={() => setConfirming(true)}>Remove account</button>
           </div>
         )}
       </div>

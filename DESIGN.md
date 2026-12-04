@@ -170,7 +170,7 @@ One bar on every page: Month, Statements, Merchants, Review (with a red count wh
 
 ### Accounts (`AccountsView.jsx`)
 - **Notice first:** a bank account paying a card that isn't an account gets an amber dashed notice (with the payments listed) and an "Add <card>" button that opens the add form filled in.
-- **One row per account,** under an ink rule, hairlines between: who it is (type, billing day as an inline link, "Not in use since…" tag, which account pays which card, then Not in use / Remove as quiet links); a 15-month strip of squares on the Statements heat scale (white with a hairline: a statement with nothing spent; hatched: no activity; amber dashed: missing; grey dashed: due; a dash: before or after use); spent through it in red with its top categories as a thin bar and list.
+- **One row per account,** under an ink rule, hairlines between: who it is (type, billing day as an inline link, "Not in use since…" tag, which account pays which card, then Not in use / Remove account as quiet links); a 15-month strip of squares on the Statements heat scale (white with a hairline: a statement with nothing spent; hatched: no activity; amber dashed: missing; grey dashed: due; a dash: before or after use); spent through it in red with its top categories as a thin bar and list.
 - **Adding:** name, a Bank account / Credit card segmented control, the billing day for a card, and a line saying what happens next. Remove confirms inline and says the statements are kept.
 - Phones stack the three parts.
 
@@ -183,6 +183,7 @@ One bar on every page: Month, Statements, Merchants, Review (with a red count wh
 - **Primary:** ink fill, white text, `{rounded.md}`. **Upload statement** is the one red action.
 - **Secondary:** white with a hairline, ink text.
 - **Inline link:** underlined ink text, used inside sentences ("Upload it", "Show everything").
+- **Destructive:** ink like any other action, never red. The label names what goes ("Delete statement", "Remove account"), and the confirm step repeats it as an ink-filled button.
 
 ### Data tables
 Borderless; rows separated by hairlines. Headers are muted sentence case. Amounts right-aligned and tabular; income in green. On phones, account and category columns drop so the amount stays visible.
@@ -199,6 +200,6 @@ Borderless; rows separated by hairlines. Headers are muted sentence case. Amount
 ### Don't:
 - **Don't** bring back a cream or beige page, a serif, or a second font family.
 - **Don't** add ALL-CAPS eyebrows, stat tiles with a big number and a delta, or a grid of identical cards.
-- **Don't** use red for errors or decoration, and don't add a second accent hue.
+- **Don't** use red for errors, destructive actions, trend flags or decoration, and don't add a second accent hue.
 - **Don't** use gradients, glows or glass.
 - **Don't** add gamified budgeting energy: no badges, mascots or cartoon charts.

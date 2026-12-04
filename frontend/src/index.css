@@ -40,8 +40,6 @@
   /* Reporting palette: data only, never chrome. Red IS spending. */
   --green:          #17653c;
   --green-rgb:      23, 101, 60;
-  --red:            #86262b;
-  --red-rgb:        134, 38, 43;
   --yellow:         #7b5518;
   --yellow-rgb:     123, 85, 24;
 
@@ -225,13 +223,13 @@ body {
   width: 100%; max-width: 480px;
   margin-bottom: 1.25rem;
   padding: 1rem 1.2rem;
-  background: rgba(var(--red-rgb),0.06);
-  border: 1px solid rgba(var(--red-rgb),0.2);
+  background: rgba(var(--yellow-rgb),0.06);
+  border: 1px solid rgba(var(--yellow-rgb),0.2);
   border-radius: var(--radius-lg);
   text-align: left;
 }
 .upload-error-text { color: var(--text-secondary); font-size: 0.85rem; line-height: 1.5; margin: 0; }
-.upload-error-text strong { color: var(--red); font-weight: 600; }
+.upload-error-text strong { color: var(--yellow); font-weight: 600; }
 .upload-features { display: flex; align-items: center; gap: 1rem; margin-top: 0.5rem; }
 .feat { font-size: 0.78rem; color: var(--text-muted); font-weight: 500; display: inline-flex; align-items: center; gap: 0.35rem; }
 .feat-divider { width: 1px; height: 12px; background: rgba(var(--ink-rgb),0.12); }
@@ -344,18 +342,18 @@ body {
   transition: opacity 0.12s, color 0.12s, background 0.12s;
 }
 .history-row:hover .history-delete-btn, .history-delete-btn:focus-visible { opacity: 1; }
-.history-delete-btn:hover { color: var(--red); background: rgba(var(--red-rgb),0.1); }
+.history-delete-btn:hover { color: var(--text-primary); background: rgba(var(--ink-rgb),0.06); }
 
 .delete-confirm { display: flex; align-items: center; gap: 0.5rem; }
 .delete-confirm-label { font-size: 0.78rem; color: var(--text-secondary); white-space: nowrap; }
 .confirm-delete-btn {
-  background: rgba(var(--red-rgb),0.15);
-  border: 1px solid rgba(var(--red-rgb),0.3);
-  border-radius: var(--radius-sm); color: var(--red);
+  background: rgba(var(--ink-rgb),0.06);
+  border: 1px solid var(--border-hover);
+  border-radius: var(--radius-sm); color: var(--text-primary);
   cursor: pointer; padding: 2px 7px; font-size: 0.85rem;
   transition: background 0.12s; flex-shrink: 0;
 }
-.confirm-delete-btn:hover { background: rgba(var(--red-rgb),0.28); }
+.confirm-delete-btn:hover { border-color: var(--text-primary); }
 
 .export-btn.small { padding: 0.25rem 0.6rem; font-size: 0.82rem; }
 
@@ -367,7 +365,7 @@ body {
   width: 18rem; outline: none;
 }
 .label-input:focus { border-color: var(--accent); }
-.label-edit-error { font-size: 0.75rem; color: var(--red); }
+.label-edit-error { font-size: 0.75rem; color: var(--yellow); }
 
 /* ── Auth page ── */
 .auth-page {
@@ -728,7 +726,7 @@ h2 { font-size: 1rem; font-weight: 600; color: var(--text-primary); }
 
 .export-error {
   display: block;
-  font-size: 0.78rem; color: var(--red);
+  font-size: 0.78rem; color: var(--yellow);
   margin-top: 0.4rem;
 }
 
@@ -862,7 +860,7 @@ tr:last-child td { border-bottom: none; }
 .table-wrap tbody tr:hover td          { background: var(--bg-elevated); }
 
 .positive { color: var(--green); font-weight: 500; }
-.negative { color: var(--red);   font-weight: 500; }
+.negative { color: var(--spend);   font-weight: 500; }
 .low-conf  { color: var(--yellow); font-weight: 600; }
 .source    { color: var(--text-muted); font-size: 0.8rem; }
 
@@ -966,12 +964,12 @@ select option { background: var(--bg-elevated); color: var(--text-primary); }
 .empty { margin-top: 0.75rem; color: var(--text-muted); font-size: 0.875rem; }
 .delete-btn {
   background: transparent;
-  border: 1px solid rgba(var(--red-rgb),0.2);
-  border-radius: var(--radius-sm); color: var(--red);
+  border: 1px solid var(--border-hover);
+  border-radius: var(--radius-sm); color: var(--text-secondary);
   cursor: pointer; padding: 2px 8px; font-size: 0.78rem;
   transition: all 0.12s; font-family: inherit;
 }
-.delete-btn:hover { background: rgba(var(--red-rgb),0.1); border-color: rgba(var(--red-rgb),0.4); }
+.delete-btn:hover { color: var(--text-primary); border-color: var(--text-primary); }
 
 .add-rule-form {
   display: flex; gap: 0.5rem; margin-top: 1rem; flex-wrap: wrap;
@@ -1236,7 +1234,7 @@ select option { background: var(--bg-elevated); color: var(--text-primary); }
 .dash-stat-value { font-size: 2rem; font-weight: 800; letter-spacing: -0.04em; color: var(--text-primary); }
 .dash-stat-delta { font-size: 0.78rem; font-weight: 500; margin-top: 0.1rem; }
 .dash-delta-better  { color: var(--green); }
-.dash-delta-worse   { color: var(--red); }
+.dash-delta-worse   { color: var(--spend); }
 .dash-delta-neutral { color: var(--text-muted); }
 
 /* Middle row */
@@ -1276,12 +1274,12 @@ select option { background: var(--bg-elevated); color: var(--text-primary); }
   display: flex; flex-direction: column; align-items: flex-start; gap: 0.85rem;
   margin: 1.75rem 0;
   padding: 1.5rem 1.6rem;
-  background: rgba(var(--red-rgb),0.06);
-  border: 1px solid rgba(var(--red-rgb),0.2);
+  background: rgba(var(--yellow-rgb),0.06);
+  border: 1px solid rgba(var(--yellow-rgb),0.2);
   border-radius: var(--radius-lg);
 }
 .dash-load-error-text { color: var(--text-secondary); font-size: 0.9rem; }
-.dash-load-error-text strong { color: var(--red); font-weight: 600; }
+.dash-load-error-text strong { color: var(--yellow); font-weight: 600; }
 .dash-retry-btn {
   background: var(--bg-elevated);
   border: 1px solid var(--border);
@@ -1361,12 +1359,12 @@ select option { background: var(--bg-elevated); color: var(--text-primary); }
   background: var(--accent-glow); color: var(--accent);
 }
 .dash-days-until { font-size: 0.75rem; color: var(--text-muted); }
-.dash-days-until.urgent-red    { color: var(--red); }
+.dash-days-until.urgent-red    { color: var(--yellow); }
 .dash-days-until.urgent-yellow { color: var(--yellow); }
 
 /* Urgency tinting on the whole row */
 .dash-recurring-item.urgent-red    .dash-recurring-name { color: var(--text-primary); }
-.dash-recurring-item.urgent-red    .dash-recurring-amount { color: var(--red); }
+.dash-recurring-item.urgent-red    .dash-recurring-amount { color: var(--yellow); }
 .dash-recurring-item.urgent-yellow .dash-recurring-amount { color: var(--yellow); }
 
 /* Price-change / stopped-charging cards. These report a finding rather than a
@@ -1378,7 +1376,7 @@ select option { background: var(--bg-elevated); color: var(--text-primary); }
   font-size: 0.68rem; font-weight: 700; border-radius: var(--radius-sm);
   padding: 0.1rem 0.4rem; font-variant-numeric: tabular-nums;
 }
-.dash-delta-badge.up   { background: rgba(var(--red-rgb), 0.12);   color: var(--red); }
+.dash-delta-badge.up   { background: rgba(var(--spend-rgb), 0.12);   color: var(--spend); }
 .dash-delta-badge.down { background: rgba(var(--green-rgb), 0.12); color: var(--green); }
 
 /* Recent transactions */
@@ -1402,12 +1400,12 @@ select option { background: var(--bg-elevated); color: var(--text-primary); }
 .dash-txn-name    { color: var(--text-primary); max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dash-txn-account { color: var(--text-muted); font-size: 0.78rem; max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dash-txn-amount  { font-weight: 600; white-space: nowrap; }
-.dash-txn-amount.negative { color: var(--red); }
+.dash-txn-amount.negative { color: var(--spend); }
 .dash-txn-amount.positive { color: var(--green); }
 .dash-txn-cat { color: var(--text-muted); font-size: 0.78rem; display: flex; align-items: center; gap: 0.35rem; white-space: nowrap; }
 
 .color-positive { color: var(--green); }
-.color-negative { color: var(--red); }
+.color-negative { color: var(--spend); }
 
 /* Visually hidden but available to assistive tech (e.g. table column headers) */
 .sr-only {
@@ -1441,8 +1439,8 @@ select option { background: var(--bg-elevated); color: var(--text-primary); }
   display: flex; flex-direction: column; align-items: flex-start; gap: 0.6rem;
   margin-top: 0.4rem;
   padding: 0.9rem 1rem;
-  background: rgba(var(--red-rgb),0.06);
-  border: 1px solid rgba(var(--red-rgb),0.2);
+  background: rgba(var(--yellow-rgb),0.06);
+  border: 1px solid rgba(var(--yellow-rgb),0.2);
   border-radius: var(--radius-md);
 }
 .dash-drilldown-error-text { color: var(--text-secondary); font-size: 0.85rem; margin: 0; }
@@ -1462,7 +1460,7 @@ select option { background: var(--bg-elevated); color: var(--text-primary); }
 }
 
 /* ── Error ── */
-.error { color: var(--red); margin-top: 0.5rem; font-size: 0.85rem; }
+.error { color: var(--yellow); margin-top: 0.5rem; font-size: 0.85rem; }
 
 @keyframes auth-shake {
   0%, 100% { transform: translateX(0); }
@@ -1473,7 +1471,7 @@ select option { background: var(--bg-elevated); color: var(--text-primary); }
   animation: auth-shake 0.38s cubic-bezier(0.36,0.07,0.19,0.97);
 }
 .auth-form input.input-error {
-  border-color: rgba(var(--red-rgb),0.55);
+  border-color: rgba(var(--yellow-rgb),0.55);
 }
 
 /* ── Upload account picker ── */
@@ -1630,7 +1628,7 @@ select option { background: var(--bg-elevated); color: var(--text-primary); }
   font-size: 0.85rem; cursor: pointer; padding: 0.25rem 0.4rem;
   border-radius: var(--radius-sm); transition: all 0.12s;
 }
-.account-delete-btn:hover { color: var(--red); background: rgba(var(--red-rgb),0.1); }
+.account-delete-btn:hover { color: var(--text-primary); background: rgba(var(--ink-rgb),0.06); }
 
 .add-account-form {
   display: flex; flex-direction: column; gap: 0.6rem;
@@ -1860,21 +1858,21 @@ select option { background: var(--bg-elevated); color: var(--text-primary); }
 
 /* ── Blocked upload ───────────────────────────────────────────────────────────
    A statement whose numbers didn't reconcile against its own printed totals.
-   Red rather than the amber of UploadNotice: this one blocked the save, it
-   isn't advisory. */
+   Amber like every warning; the title says the save was blocked, and red is
+   kept for money spent. */
 .blocked-upload {
   max-width: 480px; width: 100%;
   margin: 1.25rem auto 0;
   text-align: left;
-  background: rgba(var(--red-rgb),0.06);
-  border: 1px solid rgba(var(--red-rgb),0.28);
+  background: rgba(var(--yellow-rgb),0.06);
+  border: 1px solid rgba(var(--yellow-rgb),0.28);
   border-radius: var(--radius-lg);
   padding: 1.1rem 1.25rem;
 }
 .blocked-upload-head { display: flex; align-items: flex-start; gap: 0.6rem; margin-bottom: 0.6rem; }
-.blocked-upload-icon { flex-shrink: 0; color: var(--red); margin-top: 0.15rem; }
+.blocked-upload-icon { flex-shrink: 0; color: var(--yellow); margin-top: 0.15rem; }
 .blocked-upload-title { font-size: 0.95rem; font-weight: 700; color: var(--text-primary); }
-.blocked-upload-sub  { font-size: 0.8rem; color: var(--red); font-weight: 600; }
+.blocked-upload-sub  { font-size: 0.8rem; color: var(--yellow); font-weight: 600; }
 .blocked-upload-msg  { font-size: 0.84rem; color: var(--text-secondary); line-height: 1.55; margin-bottom: 0.6rem; }
 
 .blocked-upload-checks {
@@ -1884,12 +1882,12 @@ select option { background: var(--bg-elevated); color: var(--text-primary); }
   font-variant-numeric: tabular-nums;
 }
 .blocked-upload-checks strong { color: var(--text-primary); }
-.blocked-upload-delta { color: var(--red); font-weight: 700; margin-left: 0.4rem; }
+.blocked-upload-delta { color: var(--yellow); font-weight: 700; margin-left: 0.4rem; }
 
 .blocked-upload-actions { display: flex; gap: 0.5rem; margin-top: 0.25rem; }
-.blocked-upload-force { border-color: rgba(var(--red-rgb),0.45); color: var(--red); }
+.blocked-upload-force { border-color: rgba(var(--yellow-rgb),0.45); color: var(--yellow); }
 .blocked-upload-force:hover:not(:disabled) {
-  background: rgba(var(--red-rgb),0.1); border-color: var(--red); color: var(--red);
+  background: rgba(var(--yellow-rgb),0.1); border-color: var(--yellow); color: var(--yellow);
 }
 .blocked-upload-foot { font-size: 0.75rem; color: var(--text-muted); margin-top: 0.6rem; line-height: 1.5; }
 
@@ -1898,14 +1896,7 @@ select option { background: var(--bg-elevated); color: var(--text-primary); }
 .accounts-content.wide { max-width: 940px; justify-content: flex-start; }
 
 /* ── Merchants view ───────────────────────────────────────────────────────────
-   Spending grouped by merchant. An unusual charge is reported in the same flat,
-   hairline vocabulary as the other finding surfaces — it earns attention from
-   its content, not from a coloured panel. */
-.merchant-anomaly-count {
-  display: inline-flex; align-items: center; gap: 0.3rem;
-  color: var(--red); font-weight: 600;
-}
-
+   Spending grouped by merchant. */
 .merchant-sorts { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 1rem; }
 
 /* The table is the one genuinely wide element on the page, so it scrolls
@@ -1930,18 +1921,6 @@ select option { background: var(--bg-elevated); color: var(--text-primary); }
 .merchant-name { display: block; color: var(--text-primary); font-weight: 500; }
 .merchant-cats { display: block; font-size: 0.72rem; color: var(--text-muted); margin-top: 0.15rem; }
 
-.merchant-anomaly-row td { border-bottom: 1px solid var(--border); padding-top: 0; }
-.merchant-anomaly {
-  display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem;
-  font-size: 0.8rem; color: var(--text-secondary);
-  padding: 0.5rem 0.75rem;
-  border-left: 2px solid rgba(var(--red-rgb), 0.4);
-  background: rgba(var(--red-rgb), 0.04);
-  border-radius: var(--radius-sm);
-}
-.merchant-anomaly-icon { color: var(--red); flex-shrink: 0; }
-.merchant-anomaly-text strong { color: var(--text-primary); font-variant-numeric: tabular-nums; }
-.merchant-anomaly-text.dismissed { text-decoration: line-through; color: var(--text-muted); }
 .merchant-dismiss { margin-left: auto; }
 
 /* ── Categorizer report ───────────────────────────────────────────────────────
@@ -2115,10 +2094,9 @@ select option { background: var(--bg-elevated); color: var(--text-primary); }
 .ac-links b { color: var(--text-primary); font-weight: 600; }
 .ac-acts { display: flex; gap: 0.9rem; margin-top: 0.75rem; }
 .ac-acts .cal-inline-link { font-size: 0.8rem; color: var(--text-secondary); }
-.ac-acts .ac-remove { color: var(--spend); }
 .ac-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin-top: 0.75rem; font-size: 0.82rem; color: var(--text-secondary); }
 .ac-confirm > span { flex-basis: 100%; }
-.ac-error { flex-basis: 100%; font-size: 0.8rem; color: var(--spend); }
+.ac-error { flex-basis: 100%; font-size: 0.8rem; color: var(--yellow); }
 .ac-lbl { font-size: 0.78rem; color: var(--text-muted); }
 .ac-squares, .ac-mons { display: grid; grid-template-columns: repeat(15, minmax(0, 1fr)); gap: 4px; }
 .ac-squares { margin-top: 0.5rem; }
@@ -2213,7 +2191,7 @@ select option { background: var(--bg-elevated); color: var(--text-primary); }
 .up-submit:hover:not(:disabled) { background: var(--spend-bright); }
 .up-submit:disabled { opacity: 0.5; cursor: not-allowed; }
 .up-error { margin-top: 1rem; font-size: 0.875rem; color: var(--text-secondary); }
-.up-error b { color: var(--spend); }
+.up-error b { color: var(--yellow); }
 .up-page .blocked-upload { margin-top: 1.25rem; }
 .up-foot { margin-top: 2.5rem; padding-top: 0.9rem; border-top: 1px solid var(--border); font-size: 0.8rem; color: var(--text-muted); }
 .up-foot .cal-inline-link { font-size: 0.8rem; }
@@ -2492,8 +2470,9 @@ select option { background: var(--bg-elevated); color: var(--text-primary); }
 .st-btn { height: 34px; padding: 0 0.9rem; font: 600 0.82rem var(--font-body); color: var(--text-primary); background: var(--bg-surface); border: 1px solid var(--border-hover); border-radius: var(--radius-md); cursor: pointer; }
 .st-btn:hover:not(:disabled) { border-color: var(--text-primary); }
 .st-btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-.st-btn.danger { color: var(--spend); }
-.st-btn.danger-solid { background: var(--spend); border-color: var(--spend); color: #fff; }
+/* Destructive actions are ink with a verb that names what goes ("Delete
+   statement"), never red: red means money spent (The One Meaning Rule). */
+.st-btn.danger-solid { background: var(--accent); border-color: var(--accent); color: #fff; }
 .st-btn:disabled { opacity: 0.5; cursor: not-allowed; }
 .st-confirm { font-size: 0.85rem; color: var(--text-secondary); width: 100%; }
 .st-rename { display: flex; gap: 0.5rem; margin-top: 1rem; }
@@ -2640,7 +2619,7 @@ button.ru-step:hover { border-color: var(--text-primary); }
 .mc-cats { font-size: 0.84rem; color: var(--text-secondary); white-space: nowrap; }
 .mc-cats i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 0.45rem; }
 .mc-tag { font-size: 0.72rem; font-weight: 600; padding: 0.12rem 0.5rem; border-radius: var(--radius-pill); white-space: nowrap; }
-.mc-tag.rising { color: var(--spend); background: rgba(var(--spend-rgb), 0.08); }
+.mc-tag.rising { color: var(--text-primary); box-shadow: inset 0 0 0 1px var(--border-hover); }
 .mc-tag.stopped { color: var(--text-secondary); background: rgba(var(--ink-rgb), 0.06); }
 .mc-tag.new { color: var(--green); background: rgba(var(--green-rgb), 0.08); }
 .mc-fold td { font-size: 0.875rem; color: var(--text-secondary); padding: 0.9rem 0; }
