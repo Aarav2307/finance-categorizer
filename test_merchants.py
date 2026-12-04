@@ -199,6 +199,33 @@ def test_rising_stopped_and_new():
         {"RISING CAFE": "rising", "STOPPED CAFE": "stopped", "NEW CAFE": "new", "STEADY CAFE": ""}
 
 
+def test_a_flat_bill_is_not_rising_with_a_short_history():
+    # 5 months of a $79.99 bill used to be "rising": the 9 months before were
+    # padded with $0, and so was December, which has no statement yet.
+    from datetime import date
+    bill = _dated("COMCAST", [(f"{mo:02d}/12/2026", 79.99) for mo in range(7, 12)], category="Utilities")
+    r = merchants.summarize(bill, today=date(2026, 12, 3))
+    m = _merchant(r, "COMCAST")
+    assert (m["trend"], m["trend_detail"]) == ("", None) and r["trend_months"] == 5
+
+
+def test_months_without_statements_dont_count_as_nothing_spent():
+    from datetime import date
+    # Jan-Sep, then no statement for October, Nov has one, December isn't out.
+    bill = _dated("COMCAST", [(f"{mo:02d}/12/2026", 79.99) for mo in (*range(1, 10), 11)], category="Utilities")
+    m = _merchant(merchants.summarize(bill, today=date(2026, 12, 3)), "COMCAST")
+    assert m["trend"] == "" and m["trend_detail"] == {"recent": 79.99, "before": 79.99}
+
+
+def test_a_trend_says_how_much_it_moved():
+    from datetime import date
+    other = _dated("GROCER", [(f"{mo:02d}/02/2026", 50.0) for mo in range(1, 12)])
+    cafe = _dated("CAFE", [(f"{mo:02d}/05/2026", 20.0) for mo in range(1, 9)]
+                  + [(f"{mo:02d}/05/2026", 60.0) for mo in (9, 10, 11)])
+    m = _merchant(merchants.summarize(other + cafe, today=date(2026, 12, 3)), "CAFE")
+    assert m["trend"] == "rising" and m["trend_detail"] == {"recent": 60.0, "before": 20.0}
+
+
 def test_tuition_rent_and_insurance_are_bills_not_shops():
     txns = (_dated("UW BURSAR", [("09/05/2026", 9000.0)], category="Education")
             + _dated("LANDLORD", [("09/01/2026", 1400.0)], category="Housing")

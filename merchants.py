@@ -146,6 +146,10 @@ BILL_CATEGORIES = frozenset({'Education', 'Housing'})
 # A change of habit, from the last 3 months against the 9 before.
 RISING_FACTOR = 1.6        # 60% more per month…
 RISING_MIN = 15.00         # …and at least $15 a month more
+# Below this many months with statements there's no habit to compare against:
+# with 5 months, "the 9 before" was mostly months counted as $0, so a flat
+# $79.99 bill came out "rising".
+TREND_MIN_MONTHS = 6
 
 
 # Every month from your first transaction to this one, so the strip matches
@@ -166,19 +170,27 @@ def _months_between(first: Optional[str], today: date) -> list[str]:
     return out[::-1]
 
 
-def _trend(series: list[float], count: int) -> str:
-    """'rising' | 'stopped' | 'new' | '' from monthly totals, oldest first:
-    the last 3 months against the 9 before them."""
-    series = ([0.0] * 12 + list(series))[-12:]
-    before, recent = series[:9], series[9:]
-    before_avg, recent_avg = sum(before) / 9, sum(recent) / 3
+def _trend(series: list[float], count: int, covered: list[bool]) -> tuple[str, Optional[dict]]:
+    """('rising' | 'stopped' | 'new' | '', {'recent', 'before'} monthly averages
+    or None) from monthly totals, oldest first: the last 3 months against up
+    to 9 before them.
+
+    Only months in `covered` count: ones with any transaction at all, so
+    statements were uploaded for them. A month before your first statement, a
+    gap you haven't filled, or the month still running is unknown, not $0."""
+    known = [v for v, c in zip(series, covered) if c][-12:]
+    if len(known) < TREND_MIN_MONTHS:
+        return '', None
+    before, recent = known[:-3], known[-3:]
+    before_avg, recent_avg = sum(before) / len(before), sum(recent) / 3
+    detail = {'recent': round(recent_avg, 2), 'before': round(before_avg, 2)}
     if count >= 3 and sum(before) > 0 and sum(recent) == 0:
-        return 'stopped'
+        return 'stopped', detail
     if sum(before) == 0 and sum(recent) > 0 and count >= 2:
-        return 'new'
+        return 'new', detail
     if before_avg > 0 and recent_avg > before_avg * RISING_FACTOR and recent_avg - before_avg >= RISING_MIN:
-        return 'rising'
-    return ''
+        return 'rising', detail
+    return '', detail
 
 
 def summarize(
@@ -193,9 +205,12 @@ def summarize(
     where anomaly_count counts only anomalies the user has not dismissed.
     """
     dismissed = set(dismissals or ())
+    transactions = list(transactions)
     spend = _spend_rows(transactions)
     first = min((date_sort_key(t.get('date')) for t in spend if date_sort_key(t.get('date'))), default=None)
     months = _months_between(first, today or date.today())
+    seen = {date_sort_key(t.get('date'))[:7] for t in transactions if date_sort_key(t.get('date'))}
+    covered = [mo in seen for mo in months]
 
     groups: dict[str, list[dict]] = defaultdict(list)
     for t in spend:
@@ -234,6 +249,7 @@ def summarize(
         )
 
         dates = sorted((str(t['date']) for t in rows if t.get('date')), key=date_sort_key)
+        trend, trend_detail = _trend(series, len(rows), covered)
         merchants.append({
             'key':           key,
             'display_name':  display_name,
@@ -247,7 +263,8 @@ def summarize(
             'last_seen':     dates[-1] if dates else None,
             'categories':    categories,
             'series':        series,
-            'trend':         _trend(series, len(rows)),
+            'trend':         trend,
+            'trend_detail':  trend_detail,
             'bill':          bool(set(categories) & BILL_CATEGORIES) or 'INSURANCE' in key,
             'transactions':  [
                 {'date': t.get('date'), 'amount': round(abs(float(t['amount'])), 2),
@@ -266,4 +283,5 @@ def summarize(
         ),
         'tracked_total': round(sum(m['total'] for m in merchants), 2),
         'months':        months,
+        'trend_months':  sum(covered),
     }

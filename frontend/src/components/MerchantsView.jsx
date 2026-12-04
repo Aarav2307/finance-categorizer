@@ -4,9 +4,9 @@ import { apiFetch } from '../api'
 import { CATEGORIES, categoryColor } from '../constants'
 import { fmtAmt } from '../format'
 
-// Where you spend, regulars first. Each row carries 12 months of spending in
+// Where you spend, regulars first. Each row carries its months of spending in
 // the calendar's red, so a habit that's growing or has stopped shows at a
-// glance. Tuition, rent and insurance sit apart so they don't dwarf everyday
+// glance; the trend tag beside it prints the averages it's based on. Tuition, rent and insurance sit apart so they don't dwarf everyday
 // merchants; one-time places are a filter away. Click a merchant for its
 // month-by-month spending, every transaction, and its category.
 
@@ -21,15 +21,27 @@ const SORTS = [
   { key: 'total', label: 'Total', fn: (a, b) => b.total - a.total },
   { key: 'visits', label: 'Visits', fn: (a, b) => b.count - a.count },
   { key: 'recent', label: 'Recent', fn: (a, b) => (b.last_iso || '').localeCompare(a.last_iso || '') },
-  { key: 'rising', label: 'Rising', fn: (a, b) => change(b) - change(a) },
+  { key: 'rising', label: 'Rising', fn: (a, b) => lift(b) - lift(a) },
 ]
 const TREND = { rising: 'rising', stopped: 'stopped', new: 'new' }
+const TREND_MIN_MONTHS = 6     // merchants.TREND_MIN_MONTHS
 
 const money = n => `$${fmtAmt(Math.abs(n), 0)}`
 const cents = n => `$${fmtAmt(Math.abs(n))}`
 const iso = d => (d && d.length === 10 && d[2] === '/' ? `${d.slice(6)}-${d.slice(0, 2)}-${d.slice(3, 5)}` : d || '')
-// How much more per month the last 3 months were than the 9 before.
-const change = m => m.series.slice(-3).reduce((a, b) => a + b, 0) / 3 - m.series.slice(-12, -3).reduce((a, b) => a + b, 0) / 9
+// How much more a month the last 3 months with statements were than the ones
+// before (the server's figures); merchants without a trend sort last.
+const cap = t => t.charAt(0).toUpperCase() + t.slice(1)
+const lift = m => (m.trend_detail ? m.trend_detail.recent - m.trend_detail.before : -1e12)
+// What a trend tag means, in numbers (The Printed-Value Rule).
+function trendText(m) {
+  const d = m.trend_detail
+  if (!d) return ''
+  if (m.trend === 'rising') return `${money(d.recent)} a month over the last 3 months, up from ${money(d.before)}`
+  if (m.trend === 'stopped') return `nothing in the last 3 months, after ${money(d.before)} a month before`
+  if (m.trend === 'new') return `first seen in the last 3 months, ${money(d.recent)} a month`
+  return ''
+}
 const monthLabel = ym => MON[+ym.slice(5) - 1]
 const monthYear = ym => `${MON[+ym.slice(5) - 1]} ${ym.slice(0, 4)}`
 
@@ -91,11 +103,14 @@ export default function MerchantsView() {
 
   const q = query.trim().toLowerCase()
   const g = GROUPS.find(x => x.key === group)
+  const trendsReady = data.trend_months >= TREND_MIN_MONTHS
+  const sorts = SORTS.filter(s => s.key !== 'rising' || trendsReady)
+  const sortBy = sorts.find(s => s.key === sort) || sorts[0]
   const rows = everyday
     .filter(g.test)
     .filter(m => !category || m.categories.includes(category))
     .filter(m => !q || m.display_name.toLowerCase().includes(q))
-    .sort(SORTS.find(s => s.key === sort).fn)
+    .sort(sortBy.fn)
   const yearSpend = everyday.reduce((s, m) => s + m.series.reduce((a, b) => a + b, 0), 0)
   const once = everyday.filter(m => m.count === 1)
 
@@ -105,6 +120,7 @@ export default function MerchantsView() {
       <p className="st-lede">
         <b>{all.length} places.</b> {money(yearSpend)} of everyday spending since {monthYear(data.months[0])}.
         Tuition, rent and insurance are listed separately below.
+        {!trendsReady && ` Rising and stopped habits show once there are ${TREND_MIN_MONTHS} months of statements; there are ${data.trend_months} so far.`}
       </p>
 
       <div className="mc-tools">
@@ -123,8 +139,8 @@ export default function MerchantsView() {
         </select>
         <div className="mc-sorts" role="group" aria-label="Sort by">
           Sort:
-          {SORTS.map(s => (
-            <button key={s.key} type="button" className={sort === s.key ? 'on' : ''} aria-pressed={sort === s.key} onClick={() => setSort(s.key)}>{s.label}</button>
+          {sorts.map(s => (
+            <button key={s.key} type="button" className={sortBy.key === s.key ? 'on' : ''} aria-pressed={sortBy.key === s.key} onClick={() => setSort(s.key)}>{s.label}</button>
           ))}
         </div>
       </div>
@@ -186,8 +202,9 @@ export default function MerchantsView() {
 // slightly wider gap marks where a new year starts.
 function Strip({ series, months }) {
   const max = Math.max(...series, 1)
+  const label = series.map((v, i) => `${monthYear(months[i])} ${v ? cents(v) : 'nothing'}`).join(', ')
   return (
-    <span className="mc-strip" aria-hidden="true">
+    <span className="mc-strip" role="img" aria-label={`By month: ${label}`}>
       {series.map((v, i) => (
         <Fragment key={i}>
           {i > 0 && months[i].endsWith('-01') && <b className="mc-yr" />}
@@ -214,7 +231,7 @@ function MerchantRow({ m, months, open, onToggle, act }) {
         <td className="num"><b>{money(m.total)}</b></td>
         <td className="num muted">{cents(m.median)}</td>
         <td><Strip series={m.series} months={months} /></td>
-        <td>{m.trend && <span className={`mc-tag ${m.trend}`}>{TREND[m.trend]}</span>}</td>
+        <td>{m.trend && <span className={`mc-tag ${m.trend}`} title={cap(trendText(m))}>{TREND[m.trend]}<span className="sr-only">: {trendText(m)}</span></span>}</td>
       </tr>
       {open && (
         <tr className="mc-detail"><td colSpan={7}><MerchantDetail m={m} months={months} act={act} /></td></tr>
@@ -237,6 +254,7 @@ function MerchantDetail({ m, months, act }) {
           {m.categories.join(', ')} · {m.count} visit{m.count === 1 ? '' : 's'} since {m.first_seen}
           {m.accounts.length > 0 && <> · on {m.accounts.join(' and ')}</>}
         </p>
+        {m.trend && <p className="mc-det-text">{cap(TREND[m.trend])}: {trendText(m)}.</p>}
         <div className="mc-bars" style={{ gridTemplateColumns: `repeat(${m.series.length}, 1fr)` }}>
           {m.series.map((v, i) => (
             <div key={i}>
