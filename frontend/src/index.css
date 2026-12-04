@@ -2034,6 +2034,8 @@ select option { background: var(--bg-elevated); color: var(--text-primary); }
 .rv-recent-table td { padding: 0.6rem 0.75rem 0.6rem 0; border-bottom: 1px solid var(--border); font-size: 0.875rem; vertical-align: middle; }
 .rv-when { width: 4.5rem; color: var(--text-muted); white-space: nowrap; }
 .rv-recent-name { font-weight: 600; }
+.rv-kept { color: var(--text-secondary); }
+.rv-more { margin-top: 0.75rem; font-size: 0.875rem; }
 .rv-from { color: var(--text-muted); }
 .rv-arrow { color: var(--text-muted); padding: 0 0.45rem; }
 .rv-to { display: inline-flex; align-items: center; gap: 0.4rem; }

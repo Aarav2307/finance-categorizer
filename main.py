@@ -81,6 +81,9 @@ ACCOUNTS_PATH        = paths.data_path("accounts.json")
 SETTLE_OVERRIDES_PATH = paths.data_path("settle_overrides.json")
 ANOMALY_DISMISSALS_PATH = paths.data_path("anomaly_dismissals.json")
 CORRECTIONS_LOG_PATH = paths.data_path("corrections_log.json")
+# Guesses you confirmed as right. Kept apart from the corrections log, which
+# is the record of what the categorizer got wrong (accuracy, alternatives).
+REVIEW_LOG_PATH      = paths.data_path("review_log.json")
 USER_RULES_PATH      = paths.data_path("user_rules.json")
 RECURRING_CACHE_PATH = paths.data_path("recurring_cache.json")
 # Statement layouts described as data (spec_format.py). Gitignored: a spec
@@ -108,6 +111,7 @@ def backup_sources() -> dict:
         "settle_overrides.json":   SETTLE_OVERRIDES_PATH,
         "user_rules.json":         USER_RULES_PATH,
         "corrections_log.json":    CORRECTIONS_LOG_PATH,
+        "review_log.json":         REVIEW_LOG_PATH,
         "anomaly_dismissals.json": ANOMALY_DISMISSALS_PATH,
         "zelle_names.json":        ZELLE_NAMES_PATH,
         "zelle_contacts.json":     clean._ZELLE_CONTACTS_PATH,
@@ -1684,8 +1688,12 @@ def save_review(payload: ReviewPayload, _: str = Depends(require_auth)):
     previous = cache.get(key)
     cache[key] = payload.category
     save_cache(CACHE_PATH, cache)
+    logged_at = datetime.now().isoformat(timespec="seconds")
+    append_confirmations([{"key": key, "description": payload.description,
+                           "category": payload.category, "at": logged_at}])
     # What was there before goes back to the page, so Undo can put it back.
-    return {"status": "saved", "key": key, "category": payload.category, "previous": previous}
+    return {"status": "saved", "key": key, "category": payload.category,
+            "previous": previous, "logged_at": logged_at}
 
 
 @app.get("/cache")
@@ -2087,6 +2095,15 @@ def append_correction(entry: dict) -> None:
     write_json(CORRECTIONS_LOG_PATH, log)
 
 
+def load_confirmations() -> list:
+    return read_json(REVIEW_LOG_PATH, [])
+
+
+def append_confirmations(entries: list) -> None:
+    if entries:
+        write_json(REVIEW_LOG_PATH, load_confirmations() + entries)
+
+
 def load_user_rules() -> list:
     rules = read_json(USER_RULES_PATH, [])
     return rules if isinstance(rules, list) else []
@@ -2165,7 +2182,7 @@ def get_review_queue(_: str = Depends(require_auth)):
         out.append(g)
     out.sort(key=lambda g: (-g["count"], -abs(g["total"])))
     return {"pending": out, "count": sum(g["count"] for g in out), "descriptions": len(out),
-            "start": _review_start(out), "recent": _recent_decisions(log, rows)}
+            "start": _review_start(out), "recent": _recent_decisions(log, load_confirmations(), rows)}
 
 
 # A new user's first statements leave a hundred or more guesses, far more than
@@ -2215,18 +2232,22 @@ def _review_alternatives(guess: str | None, total: float, log: list, n: int = 3)
     return out[:n]
 
 
-def _recent_decisions(log: list, rows: list, n: int = 8) -> list:
-    """Your latest changes to the AI's guesses, one per merchant, newest
-    first, with the category each merchant has now (you may have changed it
-    again since)."""
+def _recent_decisions(log: list, confirmations: list, rows: list, n: int = 50) -> list:
+    """The AI's guesses you decided on lately, changed or confirmed, one per
+    merchant, newest first, with the category each merchant has now (you may
+    have changed it again since). Confirmations count too: a merchant
+    confirmed with Confirm all used to leave no trace here to check."""
     cache = load_cache(CACHE_PATH)
     names = {}
     for t in rows:
         k = merchant_key(t.get("description", ""))
         if k and k not in names:
             names[k] = clean_description(t["description"])
+    decisions = ([{**e, "kind": "changed"} for e in log]
+                 + [{"key": e.get("key"), "predicted": e.get("category"), "corrected": e.get("category"),
+                     "at": e.get("at"), "kind": "confirmed"} for e in confirmations])
     out, seen = [], set()
-    for e in sorted(log, key=lambda e: e.get("at") or "", reverse=True):
+    for e in sorted(decisions, key=lambda e: e.get("at") or "", reverse=True):
         key = e.get("key")
         if not key or key in seen or key not in names:
             continue
@@ -2234,7 +2255,7 @@ def _recent_decisions(log: list, rows: list, n: int = 8) -> list:
         entry = cache.get(key)
         now = entry.get("category") if isinstance(entry, dict) else entry
         out.append({"key": key, "name": names[key], "from": e.get("predicted"),
-                    "to": now or e.get("corrected"), "at": e.get("at")})
+                    "to": now or e.get("corrected"), "at": e.get("at"), "kind": e["kind"]})
         if len(out) == n:
             break
     return out
@@ -2260,7 +2281,7 @@ def confirm_all(payload: ConfirmAllPayload, _: str = Depends(require_auth)):
         raise HTTPException(400, f"Category must be one of: {', '.join(sorted(ALLOWED))}")
     queue = {g["key"]: g for g in get_review_queue()["pending"]}
     cache = load_cache(CACHE_PATH)
-    previous, confirmed, changed = {}, [], []
+    previous, confirmed, changed, confirmations = {}, [], [], []
     logged_at = datetime.now().isoformat(timespec="seconds")
     for key in payload.keys:
         g = queue.get(key)
@@ -2279,15 +2300,19 @@ def confirm_all(payload: ConfirmAllPayload, _: str = Depends(require_auth)):
         else:
             cache[key] = g["category"]
             confirmed.append(key)
+            confirmations.append({"key": key, "description": g["description"],
+                                  "category": g["category"], "at": logged_at})
     save_cache(CACHE_PATH, cache)
+    append_confirmations(confirmations)
     return {"confirmed": confirmed, "changed": changed, "previous": previous,
-            "logged_at": logged_at if changed else None}
+            "logged_at": logged_at if previous else None}
 
 
 class UndoPayload(BaseModel):
     # {merchant key: the saved entry before, or null if there was none}
     previous: dict[str, Optional[dict | str]]
-    # A change also wrote a corrections-log line; its timestamp, to remove it.
+    # A change wrote a corrections-log line and a confirm a review-log line;
+    # their timestamp, to remove them.
     logged_at: Optional[str] = None
 
 
@@ -2312,6 +2337,10 @@ def undo_review(payload: UndoPayload, _: str = Depends(require_auth)):
                                        and e.get("origin") == "logged")]
         if len(kept) != len(log):
             write_json(CORRECTIONS_LOG_PATH, kept)
+        confirms = load_confirmations()
+        kept = [e for e in confirms if not (e.get("key") in keys and e.get("at") == payload.logged_at)]
+        if len(kept) != len(confirms):
+            write_json(REVIEW_LOG_PATH, kept)
     return {"restored": sorted(payload.previous)}
 
 

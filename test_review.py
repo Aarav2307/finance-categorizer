@@ -100,8 +100,9 @@ def test_confirm_all_only_confirms_what_the_page_showed_and_undoes_together():
     # Confirming says the AI was right, so nothing is logged as a correction.
     assert json.loads(main.CORRECTIONS_LOG_PATH.read_text()) == []
 
-    client.post("/review/undo", headers=auth, json={"previous": r["previous"]})
+    client.post("/review/undo", headers=auth, json={"previous": r["previous"], "logged_at": r["logged_at"]})
     assert set(_queue(client, auth)) == {"ZZZ UNKNOWN SHOP", "QQQ PAYROLL CO"}
+    assert json.loads(main.REVIEW_LOG_PATH.read_text()) == []
 
 
 def test_confirm_all_saves_a_category_picked_but_not_yet_saved():
@@ -120,7 +121,8 @@ def test_confirm_all_saves_a_category_picked_but_not_yet_saved():
     log = json.loads(main.CORRECTIONS_LOG_PATH.read_text())
     assert [(e["key"], e["predicted"], e["corrected"]) for e in log] == [("ZZZ UNKNOWN SHOP", "Shopping", "Dining")]
     recent = client.get("/review-queue", headers=auth).json()["recent"]
-    assert [(d["key"], d["to"]) for d in recent] == [("ZZZ UNKNOWN SHOP", "Dining")]
+    assert {(d["key"], d["to"], d["kind"]) for d in recent} == {
+        ("ZZZ UNKNOWN SHOP", "Dining", "changed"), ("QQQ PAYROLL CO", "Income", "confirmed")}
 
     # One Undo puts back both, and removes the logged correction.
     client.post("/review/undo", headers=auth, json={"previous": r["previous"], "logged_at": r["logged_at"]})
@@ -133,7 +135,7 @@ def test_a_pick_equal_to_the_guess_is_a_plain_confirmation():
     client, auth = _client()
     r = client.post("/review/confirm-all", headers=auth, json={
         "keys": ["ZZZ UNKNOWN SHOP"], "changes": {"ZZZ UNKNOWN SHOP": "Shopping"}}).json()
-    assert r["confirmed"] == ["ZZZ UNKNOWN SHOP"] and r["changed"] == [] and r["logged_at"] is None
+    assert r["confirmed"] == ["ZZZ UNKNOWN SHOP"] and r["changed"] == []
     assert json.loads(main.CORRECTIONS_LOG_PATH.read_text()) == []
 
 
@@ -147,6 +149,38 @@ def test_an_unknown_picked_category_saves_nothing():
     assert main.CACHE_PATH.read_text() == before
 
 
+def test_merchants_confirmed_all_at_once_show_under_recently_decided():
+    # Confirm all left no trace on the page: nothing to check or change after.
+    _setup()
+    client, auth = _client()
+    client.post("/review/confirm-all", headers=auth, json={"keys": ["ZZZ UNKNOWN SHOP", "QQQ PAYROLL CO"]})
+    recent = client.get("/review-queue", headers=auth).json()["recent"]
+    assert {(d["key"], d["from"], d["to"], d["kind"]) for d in recent} == {
+        ("ZZZ UNKNOWN SHOP", "Shopping", "Shopping", "confirmed"), ("QQQ PAYROLL CO", "Income", "Income", "confirmed")}
+    # Confirming isn't a mistake, so the accuracy record is untouched.
+    assert json.loads(main.CORRECTIONS_LOG_PATH.read_text()) == []
+
+
+def test_a_single_confirm_shows_and_its_undo_takes_it_back():
+    _setup()
+    client, auth = _client()
+    r = client.post("/review", headers=auth, json={"description": "QQQ PAYROLL CO", "category": "Income"}).json()
+    recent = client.get("/review-queue", headers=auth).json()["recent"]
+    assert [(d["key"], d["kind"]) for d in recent] == [("QQQ PAYROLL CO", "confirmed")]
+    client.post("/review/undo", headers=auth, json={"previous": {r["key"]: r["previous"]}, "logged_at": r["logged_at"]})
+    assert client.get("/review-queue", headers=auth).json()["recent"] == []
+
+
+def test_a_later_change_replaces_the_confirmation():
+    _setup()
+    write_json(main.REVIEW_LOG_PATH, [{"key": "TACO BELL", "category": "Dining", "at": "2026-10-01T00:00:00"}])
+    write_json(main.CORRECTIONS_LOG_PATH, [
+        {"key": "TACO BELL", "predicted": "Dining", "corrected": "Groceries", "at": "2026-10-05T00:00:00"}])
+    client, auth = _client()
+    recent = client.get("/review-queue", headers=auth).json()["recent"]
+    assert [(d["key"], d["from"], d["kind"]) for d in recent] == [("TACO BELL", "Dining", "changed")]
+
+
 def test_recently_decided_shows_one_line_per_merchant_with_its_category_now():
     _setup(log=[
         {"key": "TACO BELL", "predicted": "Shopping", "corrected": "Groceries", "at": "2026-10-01T00:00:00"},
@@ -157,4 +191,4 @@ def test_recently_decided_shows_one_line_per_merchant_with_its_category_now():
     recent = client.get("/review-queue", headers=auth).json()["recent"]
     # The merchant no statement mentions any more is left out.
     assert recent == [{"key": "TACO BELL", "name": "Taco Bell", "from": "Groceries", "to": "Dining",
-                       "at": "2026-10-02T00:00:00"}]
+                       "at": "2026-10-02T00:00:00", "kind": "changed"}]

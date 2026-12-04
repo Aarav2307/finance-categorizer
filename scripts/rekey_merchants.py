@@ -1,8 +1,8 @@
 """
 Move everything saved under a merchant's name when merchant_key() changes.
 
-Saved answers (cache.json), anomaly dismissals and the corrections log are all
-keyed by merchant_key(). Change how that name is worked out and every one of
+Saved answers (cache.json), anomaly dismissals, the corrections log and the
+review log of confirmed guesses are all keyed by merchant_key(). Change how that name is worked out and every one of
 them silently stops matching: saved categories vanish into Review, dismissed
 anomalies come back.
 
@@ -45,6 +45,7 @@ HISTORY_DIR = paths.data_path("history")
 CACHE_PATH = paths.data_path("cache.json")
 DISMISSALS_PATH = paths.data_path("anomaly_dismissals.json")
 LOG_PATH = paths.data_path("corrections_log.json")
+REVIEW_LOG_PATH = paths.data_path("review_log.json")
 
 
 def orphan_rule(key: str) -> str:
@@ -134,7 +135,7 @@ def _category(entry):
 def main() -> int:
     args = sys.argv[1:]
     if args[:1] == ["snapshot"]:
-        snap = take_snapshot(HISTORY_DIR, read_json(LOG_PATH, []))
+        snap = take_snapshot(HISTORY_DIR, read_json(LOG_PATH, []) + read_json(REVIEW_LOG_PATH, []))
         write_json(SNAPSHOT_PATH, snap)
         print(f"snapshot: {len(snap)} descriptions → {SNAPSHOT_PATH.name}")
         return 0
@@ -155,6 +156,8 @@ def main() -> int:
     new_dismissals = rekey_dismissals(dismissals, mapping)
     log = read_json(LOG_PATH, [])
     new_log = rekey_log(log, mapping)
+    confirms = read_json(REVIEW_LOG_PATH, [])
+    new_confirms = rekey_log(confirms, mapping)
 
     print(f"saved answers: {len(cache)} → {len(new_cache)}  ({len(renames)} renamed)")
     for old, new in renames:
@@ -174,6 +177,8 @@ def main() -> int:
         print(f"  {a}  →  {b}")
     changed_l = sum(1 for a, b in zip(log, new_log) if a.get("key") != b.get("key"))
     print(f"corrections log: {changed_l} of {len(log)} entries renamed")
+    changed_r = sum(1 for a, b in zip(confirms, new_confirms) if a.get("key") != b.get("key"))
+    print(f"review log: {changed_r} of {len(confirms)} entries renamed")
 
     if not write:
         print("\ndry run — nothing written. Pass --write to save.")
@@ -183,6 +188,8 @@ def main() -> int:
     write_json(CACHE_PATH, new_cache)
     write_json(DISMISSALS_PATH, new_dismissals)
     write_json(LOG_PATH, new_log)
+    if confirms:
+        write_json(REVIEW_LOG_PATH, new_confirms)
     print("\nwritten.")
     return 0
 

@@ -61,7 +61,7 @@ def isolate_user_data(request, monkeypatch, tmp_path):
     monkeypatch.setattr(main, "HISTORY_DIR", history, raising=False)
     for name in (
         "USERS_PATH", "ZELLE_NAMES_PATH", "ACCOUNTS_PATH", "SETTLE_OVERRIDES_PATH",
-        "ANOMALY_DISMISSALS_PATH", "CORRECTIONS_LOG_PATH", "USER_RULES_PATH",
+        "ANOMALY_DISMISSALS_PATH", "CORRECTIONS_LOG_PATH", "REVIEW_LOG_PATH", "USER_RULES_PATH",
         "RECURRING_CACHE_PATH",
     ):
         if hasattr(main, name):

@@ -4,6 +4,10 @@ import { apiFetch } from '../api'
 import { CATEGORIES, categoryColor } from '../constants'
 import { fmtMoney } from '../format'
 
+// Recently decided lists this many; a Confirm all of thirty merchants is a
+// "Show all" away rather than a wall.
+const RECENT_SHOWN = 8
+
 // The AI's guesses nobody has confirmed, one merchant at a time. A decision
 // applies to the merchant everywhere, now and on future statements, so the
 // page is built for getting through the queue: the guess is pre-selected,
@@ -153,6 +157,7 @@ export default function ReviewQueue({ onResolved }) {
   const [busy, setBusy] = useState(null)
   const [toast, setToast] = useState(null)       // { text, undo: {previous, logged_at} }
   const [changing, setChanging] = useState(null) // key of a recent decision being changed
+  const [allRecent, setAllRecent] = useState(false)
   // The starting set as first loaded, held for the visit: recomputed after
   // every decision it would slide to the next ten and never be finished.
   // false means the queue was short when the page opened.
@@ -364,10 +369,10 @@ export default function ReviewQueue({ onResolved }) {
 
       {recent.length > 0 && (
         <section className="rv-recent">
-          <div className="cal-section-head"><h2>Recently decided</h2><span>your latest changes to the AI&rsquo;s guesses</span></div>
+          <div className="cal-section-head"><h2>Recently decided</h2><span>the AI&rsquo;s guesses you confirmed or changed</span></div>
           <table className="rv-recent-table">
             <tbody>
-              {recent.map(r => (
+              {(allRecent ? recent : recent.slice(0, RECENT_SHOWN)).map(r => (
                 <tr key={r.key}>
                   <td className="rv-when">{shortDate(r.at)}</td>
                   <td className="rv-recent-name">{r.name}</td>
@@ -378,6 +383,7 @@ export default function ReviewQueue({ onResolved }) {
                       <>
                         {r.from && r.from !== r.to && <><s className="rv-from">{r.from}</s><span className="rv-arrow" aria-label="changed to">→</span></>}
                         <span className="rv-to"><i style={{ background: categoryColor(r.to) }} aria-hidden="true" />{r.to}</span>
+                        {r.kind === 'confirmed' && r.from === r.to && <span className="rv-kept">, as guessed</span>}
                       </>
                     )}
                   </td>
@@ -390,6 +396,11 @@ export default function ReviewQueue({ onResolved }) {
               ))}
             </tbody>
           </table>
+          {recent.length > RECENT_SHOWN && (
+            <button type="button" className="cal-inline-link rv-more" onClick={() => setAllRecent(v => !v)}>
+              {allRecent ? 'Show fewer' : `Show all ${recent.length}`}
+            </button>
+          )}
         </section>
       )}
 

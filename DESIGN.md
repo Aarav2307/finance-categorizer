@@ -166,7 +166,7 @@ One bar on every page: Month, Statements, Merchants, Review (with a red count wh
 - **Picking:** "AI guessed" then the guess as a pre-selected ink chip, "or", up to three alternatives (the categories you've moved that guess to before, then sensible fallbacks), and an "Other…" menu with every category. Confirm says "Save as X" once the choice differs from the guess.
 - **Keyboard:** ↑/↓ move (the focused row gets a 3px ink inset), ↵ confirms, 1–4 pick, U undoes. Never while a menu or field has focus, never with a modifier held.
 - **Undo toast:** ink, bottom centre, 8 seconds, for every confirm, change and "Confirm all as guessed".
-- **Empty state:** a green tick and "Nothing waiting.", then **Recently decided**: one line per merchant, the guess struck through → the category now, with Change.
+- **Empty state:** a green tick and "Nothing waiting.", then **Recently decided**: one line per merchant, newest first, eight then "Show all": a changed guess struck through → the category now; a confirmed one as its category ", as guessed"; each with Change.
 
 ### Accounts (`AccountsView.jsx`)
 - **Notice first:** a bank account paying a card that isn't an account gets an amber dashed notice (with the payments listed) and an "Add <card>" button that opens the add form filled in.
