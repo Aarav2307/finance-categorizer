@@ -107,6 +107,8 @@ function CoverageGrid({ data, selected, onSelect, onAccountChanged }) {
   })
 
   return (
+    <>
+    {/* Only the grid scrolls sideways; the legend stays put beneath it. */}
     <div className="st-grid-wrap" ref={wrap}>
       <table className="st-grid">
         <caption className="sr-only">Statements by account and month</caption>
@@ -138,6 +140,7 @@ function CoverageGrid({ data, selected, onSelect, onAccountChanged }) {
           ))}
         </tbody>
       </table>
+    </div>
       <div className="st-legend" aria-hidden="true">
         <span><i className="lg-stmt" />Statement, darker = more spent (tuition left out)</span>
         <span><i className="lg-empty" />Uploaded, no activity</span>
@@ -145,7 +148,7 @@ function CoverageGrid({ data, selected, onSelect, onAccountChanged }) {
         <span><i className="lg-due" />Not out yet</span>
         <span><i className="lg-none" />No statement issued</span>
       </div>
-    </div>
+    </>
   )
 }
 

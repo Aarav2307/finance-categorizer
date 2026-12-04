@@ -2407,6 +2407,9 @@ select option { background: var(--bg-elevated); color: var(--text-primary); }
   .cal-day-v { font-size: 0.7rem; }
   .cal-dow span { padding-left: 0.15rem; font-size: 0.68rem; }
   .cal-table th:nth-child(3), .cal-table td:nth-child(3), .cal-table th:nth-child(4), .cal-table td:nth-child(4) { display: none; }
+  /* Columns drop so the amount stays visible: that only works if the table
+     may shrink to the screen, not keep the 640px every table scrolls at. */
+  .cal-table { min-width: 0; }
   .results-back { margin-left: 1rem; }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -2505,7 +2508,10 @@ select option { background: var(--bg-elevated); color: var(--text-primary); }
   .st-page { padding: 1.25rem 1rem 4rem; }
   .st-title { font-size: 1.7rem; }
   .st-years { display: none; }
-  .st-list th:nth-child(2), .st-list td:nth-child(2), .st-list th:nth-child(3), .st-list td:nth-child(3) { display: none; }
+  /* Keep the account: two November statements are told apart only by it.
+     The calendar's phone rule already drops Statement and Transactions. */
+  .st-list th:nth-child(3), .st-list td:nth-child(3) { display: none; }
+  .st-list th:last-child, .st-list td:last-child { padding-left: 0.75rem; }
 }
 
 /* Scrollers contain their absolutely positioned children (the screen-reader
@@ -2524,6 +2530,9 @@ select option { background: var(--bg-elevated); color: var(--text-primary); }
 .st-cell.missing .c { white-space: nowrap; font-size: 0.7rem; }
 @media (max-width: 640px) {
   .st-grid .st-acct { min-width: 118px; max-width: 118px; }
+  /* 960px is for a year and more of months side by side; here each month
+     keeps its 64px and the grid scrolls from the newest. */
+  .st-grid { min-width: 0; width: auto; }
   .st-acct b { font-size: 0.82rem; }
   .st-acct small { display: none; }
   .st-ask { font-size: 0.7rem; }
@@ -2603,6 +2612,9 @@ button.ru-step:hover { border-color: var(--text-primary); }
   .ru-steps li::after { content: none !important; }
   .ru-select select { min-width: 120px; }
   .ru-peek-row { grid-template-columns: 5.5rem 1fr auto; }
+  /* The calendar's phone rule hides every .cal-table's 3rd and 4th columns;
+     here the 4th holds Add rule, Save rule and Forget, so bring it back. */
+  .ru-table th:nth-child(4), .ru-table td:nth-child(4) { display: table-cell; }
 }
 
 /* ── Merchants ─────────────────────────────────────────────────────────────── */
