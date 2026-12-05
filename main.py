@@ -3017,6 +3017,28 @@ def _parse_month(month: str) -> tuple[int, int]:
     return int(m.group(1)), int(m.group(2))
 
 
+@app.get("/dashboard/opening-month")
+def get_dashboard_opening_month(_: str = Depends(require_auth)):
+    """
+    The month the Month page opens on: the newest month that has ended and
+    has any transactions, because a month is reviewed once it's over and its
+    statements are out. On December 4th that's November, not a December of
+    a few card charges. This month only when nothing earlier has data (a
+    first upload of the month still running, or no data at all).
+    """
+    from recurring import _parse_date
+
+    today = date_type.today()
+    this = (today.year, today.month)
+    ended = set()
+    for t in _load_all_transactions():
+        d = _parse_date(t.get("date"), today)
+        if d is not None and (d.year, d.month) < this:
+            ended.add((d.year, d.month))
+    y, m = max(ended) if ended else this
+    return {"month": f"{y}-{m:02d}"}
+
+
 @app.get("/dashboard")
 def get_dashboard(month: str = Query(default=None), _: str = Depends(require_auth)):
     from recurring import _parse_date

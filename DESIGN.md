@@ -155,6 +155,7 @@ Almost none. Structure is spacing and rules. `--shadow-resting` is a single fain
 One bar on every page: Month, Statements, Merchants, Review (with a red count when guesses are waiting), Rules, Accounts, then **Upload statement** (red outline pill, filled when current) and the account. The current page is an ink pill with `aria-current="page"`. Sticky, translucent page color with a light blur and a hairline bottom rule. On phones it scrolls sideways rather than wrapping.
 
 ### Calendar dashboard (`DashboardView.jsx`)
+- **Opens on** the newest month that has ended and has any transactions (the month there is to review), not the one still running; the arrows still reach this month. This month only when nothing earlier has data.
 - **Year strip:** twelve months, each a mini heat calendar aligned to weekdays, with its total. Click to switch; the current month has a red outline. Scrolls sideways under 1100px.
 - **Header:** the month in Display type, steppers (and ← / → keys), one sentence of summary, then Spent / Income / Net as small outlined pills. Spent and Income are buttons that list their transactions. These replaced the three stat tiles.
 - **Missing statement notice:** amber, names the accounts with no statement for the month (from `/dashboard/calendar`), only once the month has ended. A month still running has no statements yet; flagging it would make amber a false alarm early every month.

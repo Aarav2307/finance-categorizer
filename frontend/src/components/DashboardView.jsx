@@ -85,9 +85,20 @@ function useFetch(url) {
 
 // ── Main ──────────────────────────────────────────────────────────────────────
 
+// Opens on the month there is to review: the newest one that's over and has
+// anything in it (the server's answer), not the one still running, which on
+// the 4th is a few card charges and a row of dashed days. The arrows still
+// reach this month. If the question fails, this month it is.
 export default function DashboardView({ onUpload }) {
+  const opening = useFetch('/dashboard/opening-month')
+  const start = opening.data?.month || (opening.failed ? thisMonth() : null)
+  if (!start) return <div className="cal-page" aria-busy="true" />
+  return <MonthView initial={start} onUpload={onUpload} />
+}
+
+function MonthView({ initial, onUpload }) {
   const latest = thisMonth()
-  const [month, setMonth] = useState(latest)
+  const [month, setMonth] = useState(initial > latest ? latest : initial)
   const [focus, setFocus] = useState(null)   // { kind: 'day', day } | { kind: 'category', category } | { kind: 'spending'|'income' }
 
   const summary = useFetch(`/dashboard?month=${month}`)

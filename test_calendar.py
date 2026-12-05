@@ -72,6 +72,42 @@ def test_an_uploaded_empty_month_is_not_missing():
     assert client.get("/dashboard/calendar?month=2026-03", headers=auth).json()["missing_accounts"] == []
 
 
+def _today(monkeypatch, y, m, d):
+    import datetime as dt
+    class Today(dt.date):
+        @classmethod
+        def today(cls): return dt.date(y, m, d)
+    monkeypatch.setattr(main, "date_type", Today)
+
+
+def test_early_in_a_month_the_page_opens_on_the_last_one(monkeypatch):
+    # December 4th: a couple of December card charges are in, but November is
+    # the month there is to review.
+    _today(monkeypatch, 2026, 12, 4)
+    _statement("1", "Card", [("10/05/2026", "AMAZON", -10.0, "Shopping"),
+                             ("11/05/2026", "AMAZON", -10.0, "Shopping"),
+                             ("12/02/2026", "AMAZON", -10.0, "Shopping")])
+    client, auth = _client()
+    assert client.get("/dashboard/opening-month", headers=auth).json() == {"month": "2026-11"}
+
+
+def test_it_opens_on_the_newest_month_with_anything_in_it(monkeypatch):
+    # No November statements yet: October, not an empty November.
+    _today(monkeypatch, 2026, 12, 4)
+    _statement("1", "Card", [("09/05/2026", "AMAZON", -10.0, "Shopping"),
+                             ("10/05/2026", "AMAZON", -10.0, "Shopping")])
+    client, auth = _client()
+    assert client.get("/dashboard/opening-month", headers=auth).json() == {"month": "2026-10"}
+
+
+def test_with_nothing_earlier_it_opens_on_this_month(monkeypatch):
+    _today(monkeypatch, 2026, 12, 4)
+    client, auth = _client()
+    assert client.get("/dashboard/opening-month", headers=auth).json() == {"month": "2026-12"}
+    _statement("1", "Card", [("12/02/2026", "AMAZON", -10.0, "Shopping")])
+    assert client.get("/dashboard/opening-month", headers=auth).json() == {"month": "2026-12"}
+
+
 def test_a_bad_month_is_a_400():
     client, auth = _client()
     assert client.get("/dashboard/calendar?month=2026-13", headers=auth).status_code == 400
