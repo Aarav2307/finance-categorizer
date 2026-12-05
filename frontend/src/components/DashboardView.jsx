@@ -24,6 +24,13 @@ function thisMonth() {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
 }
 
+// "$1.5k": what a day of a thousand or more prints on a narrow phone, where
+// "$1,450" doesn't fit its square. The day's label keeps the exact amount.
+// Rounded on whole hundreds: 1.45.toFixed(1) is "1.4" in floating point.
+const short = n => {
+  const hundreds = Math.round(Math.abs(n) / 100)
+  return hundreds >= 100 ? `$${Math.round(hundreds / 10)}k` : `$${hundreds / 10}k`
+}
 const money = (n, cents = true) => `$${cents ? fmtAmt(Math.abs(n)) : Math.round(Math.abs(n)).toLocaleString('en-US')}`
 
 // OKLCH -> sRGB hex. The scale is designed in OKLCH (even steps in perceived
@@ -340,7 +347,9 @@ function Calendar({ year, month, calendar, loading, focus, setFocus }) {
               disabled={loading}
               onClick={() => setFocus(f => f?.kind === 'day' && f.day === day ? null : { kind: 'day', day })}>
               <span className="cal-day-n">{day}</span>
-              {v > 0 && <span className="cal-day-v">{money(v, false)}</span>}
+              {v > 0 && (v >= 1000
+                ? <span className="cal-day-v"><span className="cal-v-full">{money(v, false)}</span><span className="cal-v-short">{short(v)}</span></span>
+                : <span className="cal-day-v">{money(v, false)}</span>)}
             </button>
           )
         })}

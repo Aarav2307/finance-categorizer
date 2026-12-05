@@ -152,14 +152,14 @@ Almost none. Structure is spacing and rules. `--shadow-resting` is a single fain
 ## 5. Components
 
 ### Navigation (`AppNav.jsx`)
-One bar on every page: Month, Statements, Merchants, Review (with a red count when guesses are waiting), Rules, Accounts, then **Upload statement** (red outline pill, filled when current) and the account. The current page is an ink pill with `aria-current="page"`. Sticky, translucent page color with a light blur and a hairline bottom rule. On phones it scrolls sideways rather than wrapping.
+One bar on every page: Month, Statements, Merchants, Review (with a red count when guesses are waiting), Rules, Accounts, then **Upload statement** (red outline pill, filled when current) and the account. The current page is an ink pill with `aria-current="page"`. Sticky, translucent page color with a light blur and a hairline bottom rule. On phones it takes two rows: the mark, Upload statement ("Upload" under 360px) and the account on top, always in view; the six pages beneath, scrolling sideways if they must, with the cut-off edge faded and the current page kept in view.
 
 ### Calendar dashboard (`DashboardView.jsx`)
 - **Opens on** the newest month that has ended and has any transactions (the month there is to review), not the one still running; the arrows still reach this month. This month only when nothing earlier has data.
 - **Year strip:** twelve months, each a mini heat calendar aligned to weekdays, with its total. Click to switch; the current month has a red outline. Scrolls sideways under 1100px.
 - **Header:** the month in Display type, steppers (and ← / → keys), one sentence of summary, then Spent / Income / Net as small outlined pills. Spent and Income are buttons that list their transactions. These replaced the three stat tiles.
 - **Missing statement notice:** amber, names the accounts with no statement for the month (from `/dashboard/calendar`), only once the month has ended. A month still running has no statements yet; flagging it would make amber a false alarm early every month.
-- **Calendar:** 7 columns, 88px days (54px on phones). Each day is a button labelled with date and amount; clicking lists that day's transactions below. Future days in the current month are dashed.
+- **Calendar:** 7 columns, 88px days (54px on phones). Under 400px a day of $1,000 or more prints "$1.5k", since "$1,450" doesn't fit; its label keeps the exact amount. Each day is a button labelled with date and amount; clicking lists that day's transactions below. Future days in the current month are dashed.
 - **Sidebar:** Where it went (click a category to narrow the calendar to it), Coming up, Price changes, Stopped charging, Settle up. Each is a heading over a rule, never a card.
 
 ### Review (`ReviewQueue.jsx`)
